@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.env.local
+.env*.local
+data/markets.json
+tsconfig.tsbuildinfo
+.DS_Store
+
+# Devnet wallet keypairs — never commit
+proof/quickstart/devnet-wallet.json
+proof/quickstart/backup-wallet.json

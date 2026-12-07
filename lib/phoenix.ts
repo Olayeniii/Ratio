@@ -1,0 +1,445 @@
+/**
+ * Real Phoenix Rise whale hunt — live per-wallet perp positions, no key.
+ *
+ * Proven live by the proof agent 2026-12-07 (see proof/PROOF.md §1):
+ *  - GET /v1/trades/{SYMBOL}/fills — recent fills, incl. transactionSignature
+ *    and quoteQty; paginates with `cursor` + `hasMore` (verified live 2026-12-07).
+ *  - getTransaction (mainnet) — first signer = trader authority.
+ *    (web3.js versioned txs expose staticAccountKeys as PublicKey objects;
+ *    legacy exposes accountKeys as strings or {pubkey} — handled below.)
+ *  - GET /v1/trader/state/{authority} — open positions + per-market
+ *    margin.positions[SYMBOL].liquidationPrice ("Estimated liquidation
+ *    price; -1 when no boundary can be computed").
+ *  - GET /v1/market/{SYMBOL}/mark-price — live mark per symbol.
+ *
+ * Ranking: distance% = |mark - liq| / mark, ascending, closest to rekt first.
+ * There is NO Phoenix leaderboard endpoint (checked against the 85-path
+ * OpenAPI spec) — the leaderboard is Ratio-computed from fills.
+ *
+ * Widened 2026-12-07 (Esta: the 25-fill SOL-only scan found 2 tiny $0.20M
+ * positions and called them "top whales"): the hunt now pages fills
+ * (200 per symbol) across SOL, BTC and ETH, prioritises candidate txs by
+ * fill size (|quoteQty|, biggest trades first), and resolves authorities +
+ * trader state in parallel (bounded concurrency, polite to the public API).
+ * SOL whales are selected first — the market settles on SOL only (Pyth
+ * SOL/USD) — BTC/ETH whales join the board as a real leaderboard, labelled
+ * by market, never bettable.
+ *
+ * Caveats (observed live): liquidationPrice is -1 for many positions
+ * (unrankable, skipped); hunt yield is low per fill (dedupe + dust
+ * market-makers); the liquidation price is a LIVE estimate that moves with
+ * mark/funding — a market snapshots it at creation. Settlement is the
+ * price crossing that snapshot threshold: a proxy for the liquidation
+ * event, not the event itself (whale can close / add collateral).
+ */
+import { Connection, PublicKey } from "@solana/web3.js";
+import type { Side } from "./liquidation";
+
+export const PHOENIX_API = "https://perp-api.phoenix.trade";
+export const MAINNET_RPC_URL =
+  process.env.MAINNET_RPC_URL || "https://api.mainnet-beta.solana.com";
+
+export interface RealPosition {
+  authority: string;
+  symbol: string; // SOL | BTC | ETH (hunt symbols, see HUNT_SYMBOLS)
+  side: Side;
+  entry: number;
+  liquidation: number;
+  positionValueUsd: number;
+  leverage: number; // derived estimate from entry/liquidation (see below)
+  distancePct: number;
+  riskState: string | null;
+  riskTier: string | null;
+  /** Which venue the position was read from — shown as a badge per row. */
+  venue: "phoenix" | "jupiter";
+}
+
+export interface PhoenixFill {
+  transactionSignature: string;
+  instructionType?: string;
+  quoteQty?: string | number;
+}
+
+/** Markets the hunt scans. SOL is the settlement market (Pyth SOL/USD). */
+export const HUNT_SYMBOLS = ["SOL", "BTC", "ETH"] as const;
+export const SETTLEMENT_SYMBOL = "SOL";
+
+/** Pure: biggest trades first — a whale's fills are big; dust is not. */
+export function prioritizeFills(
+  fills: PhoenixFill[],
+  maxCandidates: number,
+): Array<{ sig: string; absQuoteUsd: number }> {
+  const bySig = new Map<string, number>();
+  for (const f of fills) {
+    if (f.instructionType !== "PlaceMarketOrder") continue;
+    if (!f.transactionSignature) continue;
+    const q = Math.abs(Number(f.quoteQty ?? 0));
+    const prev = bySig.get(f.transactionSignature);
+    if (prev === undefined || q > prev) bySig.set(f.transactionSignature, q);
+  }
+  return [...bySig.entries()]
+    .map(([sig, absQuoteUsd]) => ({ sig, absQuoteUsd }))
+    .sort((a, b) => b.absQuoteUsd - a.absQuoteUsd)
+    .slice(0, maxCandidates);
+}
+
+/**
+ * Pure: biggest trades first PER SYMBOL, then merged. A global sort by
+ * |quoteQty| would crowd SOL out — one BTC fill ($176k) dwarfs every SOL
+ * fill ($7k), so SOL traders would never make the candidate list. Each
+ * symbol keeps its own top trades; a sig seen on several symbols keeps
+ * all of them for per-symbol trader accounting.
+ */
+export function prioritizeFillsBySymbol(
+  fillsBySymbol: PhoenixFill[][],
+  symbols: string[],
+  perSymbol: number,
+): Array<{ sig: string; absQuoteUsd: number; symbols: string[] }> {
+  const bySig = new Map<string, { absQuoteUsd: number; symbols: Set<string> }>();
+  fillsBySymbol.forEach((fills, i) => {
+    for (const c of prioritizeFills(fills, perSymbol)) {
+      const prev = bySig.get(c.sig);
+      if (prev) {
+        prev.symbols.add(symbols[i]);
+        if (c.absQuoteUsd > prev.absQuoteUsd) prev.absQuoteUsd = c.absQuoteUsd;
+      } else {
+        bySig.set(c.sig, { absQuoteUsd: c.absQuoteUsd, symbols: new Set([symbols[i]]) });
+      }
+    }
+  });
+  return [...bySig.entries()]
+    .map(([sig, v]) => ({ sig, absQuoteUsd: v.absQuoteUsd, symbols: [...v.symbols] }))
+    .sort((a, b) => b.absQuoteUsd - a.absQuoteUsd);
+}
+
+/**
+ * Pure: board order — SOL whales first (closest to rekt), then the other
+ * markets (closest to rekt). SOL is the only bettable market: the pm-AMM
+ * market settles on SOL, so SOL rows lead the board.
+ */
+export function orderBoardWhales(whales: RealPosition[]): RealPosition[] {
+  const byDistance = (a: RealPosition, b: RealPosition) => a.distancePct - b.distancePct;
+  const sol = whales.filter((w) => w.symbol === SETTLEMENT_SYMBOL).sort(byDistance);
+  const rest = whales.filter((w) => w.symbol !== SETTLEMENT_SYMBOL).sort(byDistance);
+  return [...sol, ...rest];
+}
+
+/** Pure: re-sort an ordered board by the UI sort control. */
+export function sortBoardWhales(whales: RealPosition[], sort: "distance" | "size"): RealPosition[] {
+  if (sort === "size") {
+    return [...whales].sort((a, b) => Math.abs(b.positionValueUsd) - Math.abs(a.positionValueUsd));
+  }
+  return orderBoardWhales(whales);
+}
+
+/** Pure: rank positions by distance to liquidation, closest to rekt first. */
+export function rankPositions(
+  positions: Array<Omit<RealPosition, "distancePct" | "leverage"> & { mark: number }>,
+): RealPosition[] {
+  return positions
+    .filter((p) => isFinite(p.liquidation) && p.liquidation > 0)
+    .filter((p) => isFinite(p.positionValueUsd) && Math.abs(p.positionValueUsd) >= MIN_POSITION_USD)
+    .map((p) => ({
+      ...p,
+      leverage: deriveLeverage(p.entry, p.liquidation, p.side),
+      distancePct: (Math.abs(p.mark - p.liquidation) / p.mark) * 100,
+    }))
+    .sort((a, b) => a.distancePct - b.distancePct);
+}
+
+/** Minimum |position value| to qualify for the board. */
+export const MIN_POSITION_USD = 1000;
+
+/**
+ * Leverage implied by entry + liquidation, inverting the estimate
+ * liq = entry * (1 ∓ 0.9/lev). Labelled an estimate wherever shown:
+ * Phoenix reports entry and liquidation, not leverage.
+ * Uses the distance magnitude: Phoenix's liquidation price is a
+ * cross-margin account estimate and can sit on either side of entry
+ * (e.g. a profitable short whose liq is below its entry).
+ */
+export function deriveLeverage(entry: number, liq: number, side: Side): number {
+  if (!isFinite(entry) || entry <= 0 || !isFinite(liq) || liq <= 0) return 1;
+  const f = Math.abs(liq - entry) / entry;
+  if (f <= 0) return 1;
+  return Math.max(1, Math.round((0.9 / f) * 10) / 10);
+}
+
+async function fetchJson(url: string, label: string, timeoutMs = 10000): Promise<unknown> {
+  const res = await fetch(url, {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error(`${label} HTTP ${res.status}`);
+  return res.json();
+}
+
+async function withRetry<T>(fn: () => Promise<T>, label: string, tries = 3): Promise<T> {
+  let last: unknown;
+  for (let i = 0; i < tries; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      last = e;
+      if (i < tries - 1) await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+    }
+  }
+  throw new Error(`${label} failed after ${tries} tries: ${String((last as Error)?.message ?? last)}`);
+}
+
+export async function phoenixMarkPrice(symbol = "SOL"): Promise<number> {
+  const j = (await fetchJson(`${PHOENIX_API}/v1/market/${symbol}/mark-price`, `mark-price ${symbol}`)) as {
+    markPrice?: { price?: number | string };
+  };
+  const price = Number(j?.markPrice?.price);
+  if (!isFinite(price) || price <= 0) throw new Error("Phoenix mark price missing");
+  return price;
+}
+
+interface TraderStatePosition {
+  symbol?: string;
+  basePositionLots?: number | string;
+  entryPriceUsd?: number | string;
+}
+
+/** Open perp positions for one trader authority, with liquidation prices. */
+export async function traderPositions(
+  authority: string,
+  symbols: readonly string[] = HUNT_SYMBOLS,
+): Promise<Array<Omit<RealPosition, "distancePct" | "leverage"> & { mark?: number }>> {
+  const state = (await fetchJson(`${PHOENIX_API}/v1/trader/state/${authority}`, `trader-state ${authority.slice(0, 4)}`)) as {
+    snapshot?: {
+      subaccounts?: Array<{
+        margin?: {
+          positions?: Record<string, { liquidationPrice?: { ui?: number | string }; positionValue?: { ui?: number | string } }>;
+          riskState?: string;
+          riskTier?: string;
+        };
+        positions?: TraderStatePosition[];
+        collateral?: number | string;
+      }>;
+    };
+  };
+  const out: Array<Omit<RealPosition, "distancePct" | "leverage"> & { mark?: number }> = [];
+  for (const sa of state?.snapshot?.subaccounts ?? []) {
+    const margin = sa.margin ?? {};
+    const posMargins = margin.positions ?? {};
+    for (const pos of sa.positions ?? []) {
+      const symbol = pos.symbol ?? "";
+      if (!symbols.includes(symbol)) continue;
+      const pm = posMargins[symbol];
+      const liq = pm ? Number(pm.liquidationPrice?.ui) : -1;
+      const posValue = pm ? Number(pm.positionValue?.ui) : null;
+      out.push({
+        authority,
+        symbol,
+        side: Number(pos.basePositionLots ?? 0) >= 0 ? "long" : "short",
+        entry: Number(pos.entryPriceUsd ?? NaN),
+        liquidation: liq,
+        positionValueUsd: posValue ?? NaN,
+        riskState: margin.riskState ?? null,
+        riskTier: margin.riskTier ?? null,
+        venue: "phoenix",
+      });
+    }
+  }
+  return out;
+}
+
+/** Back-compat alias: SOL positions only (the pre-widening hunt). */
+export const traderSolPositions = (authority: string) =>
+  traderPositions(authority, ["SOL"]);
+
+/** First signer of a transaction, tolerating versioned + legacy shapes. */
+export function extractAuthority(tx: unknown): string | null {
+  const msg = (tx as { transaction?: { message?: Record<string, unknown> } })?.transaction?.message;
+  if (!msg) return null;
+  const keys = (msg.staticAccountKeys ?? msg.accountKeys ?? []) as Array<
+    string | { pubkey?: string | PublicKey } | PublicKey
+  >;
+  const first = keys[0];
+  if (!first) return null;
+  if (typeof first === "string") return first;
+  if (typeof (first as PublicKey).toBase58 === "function") return (first as PublicKey).toBase58();
+  const pubkey = (first as { pubkey?: string | PublicKey }).pubkey;
+  if (typeof pubkey === "string") return pubkey;
+  if (pubkey && typeof pubkey.toBase58 === "function") return pubkey.toBase58();
+  return null;
+}
+
+export interface HuntResult {
+  whales: RealPosition[];
+  markPrice: number; // SOL mark — the settlement market's price
+  marks: Record<string, number>;
+  scannedFills: number;
+  scannedTraders: number;
+  skippedNoLiq: number;
+  perSymbol: Record<string, { fills: number; traders: number; positions: number }>;
+  error?: string;
+}
+
+/** Page one symbol's fills via cursor until `target` fills are collected. */
+async function fetchFills(symbol: string, target: number): Promise<PhoenixFill[]> {
+  const out: PhoenixFill[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 10 && out.length < target; page++) {
+    const url = `${PHOENIX_API}/v1/trades/${symbol}/fills?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const body = (await fetchJson(url, `${symbol} fills p${page}`)) as {
+      data?: PhoenixFill[];
+      nextCursor?: string;
+      hasMore?: boolean;
+    };
+    out.push(...(body.data ?? []));
+    if (!body.hasMore || !body.nextCursor) break;
+    cursor = body.nextCursor;
+  }
+  return out.slice(0, target);
+}
+
+/** Bounded parallel map — polite to the public API and the public RPC. */
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+/**
+ * Hunt real whales: paged fills (SOL + BTC + ETH) → biggest trades first →
+ * distinct trader authorities (parallel tx lookups) → their live positions
+ * across the hunt symbols (parallel trader-state calls) → ranked.
+ *
+ * Selection: SOL whales first (up to `wantSol`), then other-market whales
+ * (up to `wantOther`) — the market settles on SOL only, so SOL rows lead
+ * the board; BTC/ETH rows are a real leaderboard, labelled by market.
+ * Display order inside each group is closest to rekt first.
+ */
+export async function huntWhales(opts?: {
+  symbols?: string[];
+  fillsPerSymbol?: number;
+  candidatesPerSymbol?: number;
+  wantSol?: number;
+  wantOther?: number;
+}): Promise<HuntResult> {
+  const symbols = opts?.symbols ?? [...HUNT_SYMBOLS];
+  const fillsPerSymbol = opts?.fillsPerSymbol ?? 500;
+  const candidatesPerSymbol = opts?.candidatesPerSymbol ?? 20;
+  const wantSol = opts?.wantSol ?? 6;
+  const wantOther = opts?.wantOther ?? 4;
+
+  const marks = Object.fromEntries(
+    await Promise.all(symbols.map(async (s) => [s, await phoenixMarkPrice(s)] as const)),
+  );
+  const mark = marks[SETTLEMENT_SYMBOL];
+
+  // 1. Page fills per symbol, in parallel (500/symbol ≈ 15–30 min of trading).
+  const fillsBySymbol = await Promise.all(symbols.map((s) => fetchFills(s, fillsPerSymbol)));
+  const allFills = fillsBySymbol.flat();
+  // Biggest trades first PER SYMBOL — a global |quoteQty| sort would let one
+  // BTC fill ($176k) crowd every SOL fill ($7k) out of the candidate list.
+  const prioritized = prioritizeFillsBySymbol(fillsBySymbol, symbols, candidatesPerSymbol);
+
+  // 2. Resolve authorities from tx signatures, bounded parallel.
+  // The public mainnet RPC 429s getTransaction hard under burst load
+  // (observed live 2026-12-07: 90 lookups at concurrency 6 → most failed,
+  // only 11 traders found). Concurrency 3 + a 250ms pause per lookup
+  // stays under the limit; the 60s cache makes repeat loads instant.
+  // At deploy, set MAINNET_RPC_URL to a keyed endpoint (e.g. Helius
+  // mainnet) for a faster, reliable hunt — the public RPC is a fallback.
+  const mainnet = new Connection(MAINNET_RPC_URL, "confirmed");
+  const authorities = await mapWithConcurrency(prioritized, 3, async ({ sig }) => {
+    let tx: unknown;
+    try {
+      tx = await withRetry(
+        () => mainnet.getTransaction(sig, { maxSupportedTransactionVersion: 0 }),
+        `getTx ${sig.slice(0, 8)}`,
+      );
+    } catch {
+      tx = null;
+    }
+    await new Promise((r) => setTimeout(r, 250));
+    if (!tx) return null;
+    return extractAuthority(tx);
+  });
+  const seen = new Set<string>();
+  const traders: string[] = [];
+  // Traders resolved per symbol, for the honest "scanned" line on the board.
+  const tradersBySymbol = new Map<string, Set<string>>();
+  for (const s of symbols) tradersBySymbol.set(s, new Set());
+  prioritized.forEach((c, i) => {
+    const a = authorities[i];
+    if (!a) return;
+    for (const s of c.symbols) tradersBySymbol.get(s)!.add(a);
+    if (!seen.has(a)) {
+      seen.add(a);
+      traders.push(a);
+    }
+  });
+
+  // 3. Trader state per authority, bounded parallel.
+  const perSymbol: HuntResult["perSymbol"] = {};
+  for (const s of symbols) {
+    perSymbol[s] = {
+      fills: fillsBySymbol[symbols.indexOf(s)].length,
+      traders: tradersBySymbol.get(s)!.size,
+      positions: 0,
+    };
+  }
+  let skippedNoLiq = 0;
+  const candidates: Array<Omit<RealPosition, "distancePct" | "leverage"> & { mark: number }> = [];
+  const positionLists = await mapWithConcurrency(traders, 6, async (authority) => {
+    try {
+      return await traderPositions(authority, symbols);
+    } catch {
+      return [];
+    }
+  });
+  positionLists.forEach((positions) => {
+    for (const p of positions) {
+      if (!isFinite(p.liquidation) || p.liquidation <= 0) {
+        skippedNoLiq++;
+        continue;
+      }
+      if (!isFinite(p.entry) || p.entry <= 0) continue;
+      const m = marks[p.symbol];
+      if (!isFinite(m)) continue;
+      candidates.push({ ...p, mark: m });
+    }
+  });
+  for (const p of candidates) perSymbol[p.symbol].positions += 1;
+
+  const ranked = rankPositions(candidates);
+  const sol = ranked.filter((w) => w.symbol === SETTLEMENT_SYMBOL).slice(0, wantSol);
+  const rest = ranked.filter((w) => w.symbol !== SETTLEMENT_SYMBOL).slice(0, wantOther);
+  const whales = orderBoardWhales([...sol, ...rest]);
+  return {
+    whales,
+    markPrice: mark,
+    marks,
+    scannedFills: allFills.length,
+    scannedTraders: traders.length,
+    skippedNoLiq,
+    perSymbol,
+  };
+}
+
+// ---- 60s in-memory cache so UI polling doesn't re-run the hunt ----
+let cached: { at: number; result: HuntResult } | null = null;
+const CACHE_MS = 60_000;
+
+export async function huntWhalesCached(): Promise<HuntResult> {
+  if (cached && Date.now() - cached.at < CACHE_MS) return cached.result;
+  const result = await huntWhales();
+  cached = { at: Date.now(), result };
+  return result;
+}

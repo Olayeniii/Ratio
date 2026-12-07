@@ -1,0 +1,68 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { footerCopy, type BoardSource } from "@/lib/position";
+import Badge from "@/components/ui/Badge";
+
+/**
+ * State-aware footer — ONE slim line, nothing more.
+ * (Esta 2026-12-07: "space is too much in footer" — the old three-paragraph
+ * block is gone; one line, small type, state-aware data label only.)
+ * Reads the same /api/whales board the Hunter shows (60s server-side
+ * cache) and states exactly one data state — live Phoenix / live Phoenix +
+ * Jupiter Perps vs DEMO, never both claims at once.
+ * On a Rekt Card (/hunt) the footer's state is the CARD's state, from the
+ * URL's live flag — a DEMO card must never sit above a LIVE · PHOENIX
+ * footer (visual review 2026-12-07 15:48).
+ */
+export default function DataStateFooter() {
+  const pathname = usePathname();
+  const [source, setSource] = useState<BoardSource>("unknown");
+
+  useEffect(() => {
+    let alive = true;
+    if (pathname === "/hunt") {
+      const live = new URLSearchParams(window.location.search).get("live") === "1";
+      if (alive) setSource(live ? "phoenix-live" : "demo");
+      return () => {
+        alive = false;
+      };
+    }
+    fetch("/api/whales")
+      .then((r) => r.json())
+      .then((j) => {
+        if (alive)
+          setSource(
+            j.source === "phoenix-live"
+              ? "phoenix-live"
+              : j.source === "multi-venue-live"
+                ? "multi-venue-live"
+                : j.source === "demo"
+                  ? "demo"
+                  : "unknown",
+          );
+      })
+      .catch(() => {
+        if (alive) setSource("unknown");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [pathname]);
+
+  const copy = footerCopy(source);
+  return (
+    <footer className="mt-4 border-t border-line pt-2 font-mono text-[10px] leading-snug text-dim">
+      <p>
+        RATIO v2 · DEVNET ONLY · PLAY MONEY ·{" "}
+        {source === "unknown" ? (
+          <span className="inline-block h-3.5 w-16 animate-pulse rounded-full bg-line align-middle" role="status" aria-label="Checking data state" />
+        ) : (
+          <Badge tone={source === "demo" ? "demo" : "live"}>{copy.badge}</Badge>
+        )}{" "}
+        {source === "unknown" ? "Checking whether the whale board is live Phoenix or demo…" : copy.text}
+      </p>
+    </footer>
+  );
+}

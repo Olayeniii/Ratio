@@ -1,0 +1,4 @@
+fresh burner pubkey: ALMVZ5dUCEKV2ichrA75mCSZ25scHuTDwzkZAmFmzcZf
+time: 2026-12-07T14:36:03.891Z (UTC)
+faucet HTTP 429: {"error":"The faucet hit its daily cap — try again in 4 h"}
+RESULT: faucet refused fresh burner — 429 The faucet hit its daily cap — try again in 4 h

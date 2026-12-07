@@ -1,0 +1,14 @@
+feedId (hex)   ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d
+feedId (b58)   H6ARHf6YXhGYeQfUzQNGk6rDNnLBQKrenN712K4AQJEG
+push program   pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT
+push feed acct 7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE  (shard 0)
+solscan        https://solscan.io/account/7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE?cluster=devnet
+owner          rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ (devnet receiver program: gSbePebfvPy7tRqimPoVecS2UsBvYv46ynrzWocc92s)
+data length    134 bytes, lamports 5249481291
+feed_id in acct ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d (match: true)
+price raw      6050154086  conf 2206194  expo -8
+SOL/USD        $60.50154086  (±$0.022061940000000002)
+EMA price      $61.1183402
+publish_time   1796654151 (2026-12-07T14:35:51.000Z, age 7s)
+posted_slot    530494164
+RESULT: on-chain push read WORKS on devnet, price is 7s old

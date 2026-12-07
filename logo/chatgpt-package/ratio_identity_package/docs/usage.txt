@@ -1,0 +1,3 @@
+Keep the symbol proportions and accent placement unchanged. Do not stretch, skew, rotate, or add effects.
+Use the monochrome variant for one-colour reproduction and the reversed variant on dark backgrounds.
+Suggested clear space: at least the width of the central accent bar on all sides.

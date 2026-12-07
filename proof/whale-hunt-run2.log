@@ -1,0 +1,17 @@
+bigint: Failed to load bindings, pure JS will be used (try npm run rebuild?)
+time 2026-12-07T14:42:15.929Z (UTC) / 07/12/2026, 15:42:15 WAT
+mode HUNT-ONLY (read-only, no funding, no on-chain calls)
+PHX mark SOL $60.84
+HUNT 21 candidate fill txs
+  CANDIDATE TEY5…FQNQ short entry $81.06 liq $72.72 pos $-199652.5976 mark $60.84 distance 19.53%
+  CANDIDATE EfMw…SKne short entry $83.66 liq $72.43 pos $-203109.6064 mark $60.84 distance 19.05%
+Server responded with 429 Too Many Requests.  Retrying after 500ms delay...
+  skip BdHB…8BBA: SOL position $-2.4336 < $1000 min
+  CANDIDATE J7cQ…NbrH short entry $60.97 liq $504.63 pos $-4159.6308 mark $60.84 distance 729.44%
+Server responded with 429 Too Many Requests.  Retrying after 500ms delay...
+RANKED 3 qualifying SOL positions, closest to rekt first:
+  #1 EfMw…SKne short liq $72.43 distance 19.05% pos $-203109.6064
+  #2 TEY5…FQNQ short liq $72.72 distance 19.53% pos $-199652.5976
+  #3 J7cQ…NbrH short liq $504.63 distance 729.44% pos $-4159.6308
+WHALE EfMwzsjP6RgvpzRB6ZN1ZWBDSLHCKm6DUgPiF3vESKne short entry $83.66 liq $72.43 pos $-203109.6064 mark $60.84 distance 19.05% risk healthy/safe
+HUNT-ONLY DONE — no funding, no market, no transactions. Full cycle still unrun.

@@ -1,0 +1,6 @@
+read 1/5 now=2026-12-07T14:40:01.141Z price=$60.2150 publish_time=1796654379 (2026-12-07T14:39:39.000Z, age 22s) slot=530495105
+read 2/5 now=2026-12-07T14:40:16.765Z price=$60.2150 publish_time=1796654379 (2026-12-07T14:39:39.000Z, age 37s) slot=530495105  Δpublish=0s (SAME publish_time — no new push since last read)
+read 3/5 now=2026-12-07T14:40:32.129Z price=$60.2552 publish_time=1796654423 (2026-12-07T14:40:23.000Z, age 9s) slot=530495268  Δpublish=44s
+read 4/5 now=2026-12-07T14:40:47.466Z price=$60.3490 publish_time=1796654438 (2026-12-07T14:40:38.000Z, age 9s) slot=530495328  Δpublish=15s
+read 5/5 now=2026-12-07T14:41:03.105Z price=$60.3321 publish_time=1796654451 (2026-12-07T14:40:51.000Z, age 12s) slot=530495385  Δpublish=13s
+CADENCE DONE

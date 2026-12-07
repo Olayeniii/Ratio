@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ink: #101010;
+  --panel: #1B1413;
+  --line: #3A1B17;
+  /* Flat colours only — no explicit gradients (Esta 2026-12-07 16:43).
+     Lava #C93620 / Eruption #F05228 are flat accents, Molten Gold #FFAD43
+     flat for live/highlights, on Obsidian/Basalt. A tonal step between
+     surfaces (panel → panel2 → ink) is the only depth. */
+  --radius: 12px;
+}
+
+html {
+  background: var(--ink);
+}
+
+body {
+  background: var(--ink);
+  color: #e9e0d8;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Primary CTA: flat Eruption. Depth is a soft shadow, never a gradient.
+   (The .volcanic-cta class was removed 2026-12-07: the last raw <button>
+   using it became the Button component with its loading state.) */
+
+/* Distance-to-liquidation bar: flat Lava fill. The width is the signal;
+   the colour does not need a heat gradient to say "closer = more danger". */
+.volcanic-heat {
+  background: #c93620;
+  transition: width 0.7s ease-out;
+}
+
+::selection {
+  background: #f05228;
+  color: #fff;
+}
+
+/* Distance bar pulses ONLY when the whale is nearly rekt (<5% away).
+   Otherwise it is a smooth fill — no constant motion. Applied conditionally. */
+@keyframes liq-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.liq-danger {
+  animation: liq-pulse 1.2s ease-in-out infinite;
+}
+
+/* Live price tick: a subtle fade on each new tick, not a flash. */
+@keyframes tick-fade {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+.tick-fade {
+  animation: tick-fade 0.5s ease-out;
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.2; }
+}
+.blink {
+  animation: blink 1.4s steps(2, start) infinite;
+}
+
+input:focus-visible, button:focus-visible, a:focus-visible, select:focus-visible {
+  outline: 2px solid #ff4d1c;
+  outline-offset: 2px;
+}

@@ -1,0 +1,27 @@
+{
+  "whale": "J7cQBzPGC68ePJj2NCS6uQdg5t9yLmQp4zvNmsCZNbrH",
+  "side": "short",
+  "entryPriceUsd": 60.56,
+  "liquidationPrice": 143.95,
+  "positionValueUsd": -21230.261,
+  "markPriceAtCreation": 60.59,
+  "distancePctAtCreation": 137.58045882158768,
+  "collateralUsd": 35991.509951,
+  "riskState": "healthy",
+  "riskTier": "safe",
+  "settlement": "Pyth push SOL/USD 7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE; LONG rekt if price <= liq, SHORT rekt if price >= liq",
+  "createdAtUtc": "2026-12-07T18:15:56.816Z",
+  "marketName": "Will J7cQ…NbrH get REKT by 19:25?",
+  "marketId": 276309651525111,
+  "marketPda": "G11Qp434pWbzmGorQuHJn9jUMTi86T24DHQ9hGR9DWiV",
+  "createSig": "3RExrNCV3KEv7AB4J7PcW99pBQ1mnqbhVbzVHwBMx8qps1mUQ2q2sJBfhvFjHgEYLsiAAcu3ditLyGsC2VBxWyo8",
+  "settlePrice": 60.982798,
+  "settlePublishTime": 1796667926,
+  "winningSide": "no",
+  "resolveSig": "2Mfewm7LRrTjKyVwk7EmcDAPBuCPqGUQXcCFT3y82zCrbgUKRwZ5hAMFrkMWAR2gh7mM57Eh5Ehy51hrL14MC7NQ",
+  "claimSig": "o1wTtQrnKvkPF3DKgzCLdrvP5eSD2HucJP22b79SZEcuN9Up8chrM32mxPvbMUPaCquekEbrTqNA4uMrKvbavhb",
+  "phoenixLiquidationHistory": {
+    "data": [],
+    "hasMore": false
+  }
+}
