@@ -297,6 +297,13 @@ export interface HuntResult {
       and truncated — names a 401 / 403 / 429 / timeout instead of just
       counting "threw". */
   txFirstError?: string;
+  /** Raw Helius response probe — run only when lookups threw. A plain
+      fetch getVersion against the same RPC URL, reporting the exact HTTP
+      status and response body (truncated). web3.js swallows the body, so
+      without this the live error is only "401 : Unauthorized" and Helius
+      support cannot tell a bad key from a rate-limit/abuse response.
+      The body is Helius's answer, never our key. */
+  rawProbe?: string;
   perSymbol: Record<string, { fills: number; traders: number; positions: number }>;
   error?: string;
 }
@@ -484,6 +491,27 @@ export async function huntWhales(opts?: {
   const sol = ranked.filter((w) => w.symbol === SETTLEMENT_SYMBOL).slice(0, wantSol);
   const rest = ranked.filter((w) => w.symbol !== SETTLEMENT_SYMBOL).slice(0, wantOther);
   const whales = orderBoardWhales([...sol, ...rest]);
+  // Raw probe, only when lookups threw: one plain fetch getVersion against
+  // the same RPC URL, so the live note carries Helius's exact HTTP status
+  // AND body (web3.js swallows the body — "401 : Unauthorized" alone
+  // cannot tell a bad key from a rate-limit/abuse response). The body is
+  // Helius's answer; it never contains our key, but any api-key-looking
+  // substring is stripped anyway.
+  let rawProbe: string | undefined;
+  if (txThrew > 0) {
+    try {
+      const res = await fetch(MAINNET_RPC_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getVersion", params: [] }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const body = (await res.text()).replace(/api-key=[^&\s"']+/gi, "api-key=[redacted]").slice(0, 200);
+      rawProbe = `HTTP ${res.status} ${body}`;
+    } catch (e) {
+      rawProbe = `probe failed: ${sanitizeError(e)}`;
+    }
+  }
   return {
     whales,
     markPrice: mark,
@@ -501,6 +529,7 @@ export async function huntWhales(opts?: {
     })(),
     rpcKeyHash: createHash("sha256").update(MAINNET_RPC_URL).digest("hex").slice(0, 8),
     txFirstError,
+    rawProbe,
     perSymbol,
   };
 }
