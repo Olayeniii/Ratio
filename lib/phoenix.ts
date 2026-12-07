@@ -396,8 +396,11 @@ export async function huntWhales(opts?: {
   // critical path (measured 2026-12-07: 27s public / 14s keyed at
   // concurrency 3; ~7s keyed at 12). 12 concurrent getTransaction is
   // ~35 req/s peak, inside the keyed budget; withRetry still caps a
-  // failing lookup at 3 tries.
-  const keyedRpc = Boolean(process.env.MAINNET_RPC_URL);
+  // failing lookup at 3 tries. Keyed-ness is detected from the URL
+  // itself, NOT from whether the var is set — otherwise pointing the var
+  // at the public endpoint (the Helius-401 stopgap) would still run hot
+  // and 429.
+  const keyedRpc = MAINNET_RPC_URL.includes("helius-rpc.com");
   const txConcurrency = keyedRpc ? 12 : 3;
   const txPauseMs = keyedRpc ? 50 : 250;
   const mainnet = new Connection(MAINNET_RPC_URL, "confirmed");
