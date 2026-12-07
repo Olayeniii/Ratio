@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     type: "website",
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
     title: "Ratio — Ratio the Whale",
     description:
       "Don't just watch them get rekt. Bet on whether a whale's leveraged perp gets liquidated — real pm-AMM markets on Solana, auto-resolved by Pyth.",
