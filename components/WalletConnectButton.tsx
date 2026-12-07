@@ -17,13 +17,13 @@ import { truncAddress } from "@/lib/liquidation";
  * Phantom + Solflare only (Esta 2026-12-07 17:47). Judge Demo Mode
  * (burner) is untouched and stays the no-install path.
  */
-export default function WalletConnectButton({ size = "md" }: { size?: "sm" | "md" }) {
+export default function WalletConnectButton({ size = "md", className = "" }: { size?: "sm" | "md"; className?: string }) {
   const { publicKey, connected, connecting, disconnect, wallet } = useWallet();
   const [modalOpen, setModalOpen] = useState(false);
 
   if (connected && publicKey) {
     return (
-      <span className="flex shrink-0 items-center gap-2">
+      <span className={`flex shrink-0 items-center gap-2 ${className}`}>
         <span
           className="flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-1.5 font-mono text-[12px] text-bone"
           title={`Connected with ${wallet?.adapter.name ?? "wallet"}`}
@@ -45,7 +45,7 @@ export default function WalletConnectButton({ size = "md" }: { size?: "sm" | "md
 
   return (
     <>
-      <Button size={size} variant="secondary" loading={connecting} onClick={() => setModalOpen(true)}>
+      <Button size={size} variant="secondary" loading={connecting} onClick={() => setModalOpen(true)} className={className}>
         <Wallet className="h-4 w-4 text-molten" aria-hidden />
         {connecting ? "Connecting…" : "Connect wallet"}
       </Button>

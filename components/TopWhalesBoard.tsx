@@ -9,7 +9,7 @@ import { takeTopWhales } from "@/lib/whales";
 import { pluralize, snapshotLabel } from "@/lib/position";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
-import Stat from "@/components/ui/Stat";
+import MethodNote from "@/components/MethodNote";
 import { WhaleRowSkeleton } from "@/components/ui/Skeleton";
 
 /** Position size, unmissable: full dollars under $1M, $X.XXM above. */
@@ -23,12 +23,11 @@ type BoardSort = "distance" | "size";
 
 /**
  * The Top Whales board — live hunt across two venues (Phoenix + Jupiter
- * Perps), SOL + BTC + ETH.
- * SOL rows lead (closest to rekt) because the market settles on SOL only —
- * those rows open a Rekt Card. BTC/ETH rows are a live leaderboard, labelled
- * by market and venue, and are not bettable: the Rekt Card prices off SOL.
- * Sort control: "Closest to rekt" (SOL first, then the other markets, each
- * closest first) or "Largest position" (biggest |position value| first).
+ * Perps), SOL + BTC + ETH, as an intelligence table: wallet, side, size,
+ * leverage, liq price, distance, updated. Ranked closest to rekt first
+ * (SOL first — the market settles on SOL only; SOL rows open a Rekt Card,
+ * BTC/ETH rows are a live leaderboard, labelled as such).
+ * On phones the table becomes stacked rows — same data, no sideways scroll.
  * Leverage is derived from entry/liquidation (est.); liquidation is the
  * venue's live cross-margin estimate — for Jupiter rows it is derived from
  * entry/collateral/size (0.06% close fee; borrow fees excluded — est.).
@@ -59,6 +58,7 @@ export interface Board {
   hunt?: { scannedFills: number; scannedTraders: number; skippedNoLiq: number };
   perSymbol?: Record<string, { fills: number; traders: number; positions: number }>;
   jupiterStatus?: "ready" | "scanning" | "unavailable";
+  huntStatus?: "scanning";
   jupiter?: {
     positions: number;
     scannedPositions: number;
@@ -82,20 +82,39 @@ interface TopWhalesBoardProps {
   viewAllHref?: string;
 }
 
-/**
- * The Top Whales board — live hunt across two venues (Phoenix + Jupiter
- * Perps), ranked closest to rekt first.
- * Shared by the Hunter right rail's data and the standalone /top-whales
- * screen (Esta 2026-12-07 17:53: Top Whales was only an anchor section on
- * Hunter, so the sidebar never showed it as its own screen). Same data
- * source and labels everywhere; LIVE/DEMO state is stated on the board,
- * never implied. Leverage is derived from entry/liquidation (est.);
- * liquidation is the venue's live cross-margin estimate (Jupiter rows:
- * derived from entry/collateral/size — est.).
- */
+type RowWhale = Whale & { d: number | null };
+
+function SideCell({ side }: { side: Side }) {
+  return (
+    <span className={`inline-flex items-center gap-1 font-mono text-[11px] font-bold ${side === "long" ? "text-molten" : "text-lava"}`}>
+      {side === "long" ? <TrendingUp className="h-3 w-3" aria-hidden /> : <TrendingDown className="h-3 w-3" aria-hidden />}
+      {side === "long" ? "LONG" : "SHORT"}
+    </span>
+  );
+}
+
+/** Distance cell: the % plus a flat bar that fills as the whale nears rekt. */
+function DistanceCell({ d }: { d: number | null }) {
+  if (d === null) return <span className="font-mono text-[12px] text-dim">—</span>;
+  const danger = d < 5;
+  return (
+    <span className="block min-w-[88px]">
+      <span className={`font-mono text-[13px] font-bold ${danger ? "text-lava" : "text-bone"}`}>
+        {d.toFixed(1)}%
+      </span>
+      <span className="mt-1 block h-1.5 w-full overflow-hidden rounded-full bg-line">
+        <span
+          className={`block h-1.5 volcanic-heat ${danger ? "liq-danger" : ""}`}
+          style={{ width: `${Math.max(0, Math.min(100, 100 - d))}%` }}
+        />
+      </span>
+    </span>
+  );
+}
+
 export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHuntWhale, limit, viewAllHref }: TopWhalesBoardProps) {
   const [sort, setSort] = useState<BoardSort>("distance");
-  const whales = useMemo(() => {
+  const whales: RowWhale[] = useMemo(() => {
     if (!board) return [];
     const rows = board.whales.map((w) => ({
       ...w,
@@ -105,47 +124,53 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
       ? [...rows].sort((a, b) => Math.abs(b.sizeUsd) - Math.abs(a.sizeUsd))
       : (() => {
           // Closest to rekt, SOL first — the market settles on SOL only.
-          const byD = (a: (typeof rows)[number], b: (typeof rows)[number]) => (a.d ?? Infinity) - (b.d ?? Infinity);
+          const byD = (a: RowWhale, b: RowWhale) => (a.d ?? Infinity) - (b.d ?? Infinity);
           return [...rows.filter((w) => w.symbol === "SOL").sort(byD), ...rows.filter((w) => w.symbol !== "SOL").sort(byD)];
         })();
     // Preview mode (Hunter): top `limit` only; the full board lives on /top-whales.
     return takeTopWhales(sorted, limit);
   }, [board, mark, sort, limit]);
-  const perSymbolLine = board?.perSymbol
-    ? Object.entries(board.perSymbol)
-        .map(([s, v]) => `${s} ${v.fills} fills`)
-        .join(" · ")
-    : null;
   const jupiterLine = board
     ? board.jupiterStatus === "scanning"
-      ? "Jupiter Perps scan running…"
+      ? "Jupiter scan running…"
       : board.jupiter && board.jupiterStatus === "ready"
-        ? `Jupiter: ${board.jupiter.scannedPositions.toLocaleString("en-US")} Position accounts, ${board.jupiter.openPositions.toLocaleString("en-US")} open, ${board.jupiter.positions} on board`
+        ? `Jupiter: ${board.jupiter.scannedPositions.toLocaleString("en-US")} accounts, ${board.jupiter.openPositions.toLocaleString("en-US")} open`
         : board.jupiterStatus === "unavailable"
-          ? "Jupiter Perps returned nothing usable"
+          ? "Jupiter unavailable"
           : null
     : null;
+  const updated = board ? board.checkedAt.slice(11, 19) : null;
+  /** Preview mode (Hunter): the column is ~640px, so the table drops the
+      Updated column — the snapshot time is already in the meta line above
+      — and the Open column shrinks to an arrow. The full /top-whales table
+      keeps all eight columns. */
+  const compact = limit !== undefined;
+
   return (
     <section aria-label="Top whales" className="mt-6 scroll-mt-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h2 className="flex items-center gap-2 text-[13px] font-bold uppercase tracking-wider">
           <IconHunt className="h-4 w-4 text-eruption" />
           Top Whales
         </h2>
-        <span className="flex items-center gap-2">
-          <span className="font-mono text-[11px] text-dim">
+        {/* On phones the controls stack: count on its own line, sort toggle
+            full-width below with the two tabs sharing the row — at 360px
+            the count + toggle side by side clipped "Largest position"
+            (shell-topbar-fix-mobile-360.png). */}
+        <span className="flex w-full flex-col items-start gap-2 sm:w-auto sm:flex-row sm:items-center sm:justify-end">
+          <span className="shrink-0 font-mono text-[11px] text-dim">
             {board ? (
               `${board.whales.length} ${pluralize(board.whales.length, "wallet")}`
             ) : (
               <span className="inline-block h-3 w-32 animate-pulse rounded bg-line align-middle" role="status" aria-label="Loading whale count" />
             )}
           </span>
-          <span className="flex overflow-hidden rounded-lg border border-line" role="group" aria-label="Sort whales">
+          <span className="flex w-full shrink-0 overflow-hidden rounded-lg border border-line sm:w-auto" role="group" aria-label="Sort whales">
             <button
               type="button"
               onClick={() => setSort("distance")}
               aria-pressed={sort === "distance"}
-              className={`px-2.5 py-1 font-mono text-[11px] ${sort === "distance" ? "bg-eruption font-bold text-white" : "text-dim hover:text-bone"}`}
+              className={`flex-1 whitespace-nowrap px-2 py-1 font-mono text-[11px] sm:flex-none sm:px-2.5 ${sort === "distance" ? "bg-eruption font-bold text-white" : "text-dim hover:text-bone"}`}
             >
               Closest to rekt
             </button>
@@ -153,7 +178,7 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
               type="button"
               onClick={() => setSort("size")}
               aria-pressed={sort === "size"}
-              className={`px-2.5 py-1 font-mono text-[11px] ${sort === "size" ? "bg-eruption font-bold text-white" : "text-dim hover:text-bone"}`}
+              className={`flex-1 whitespace-nowrap px-2 py-1 font-mono text-[11px] sm:flex-none sm:px-2.5 ${sort === "size" ? "bg-eruption font-bold text-white" : "text-dim hover:text-bone"}`}
             >
               Largest position
             </button>
@@ -163,48 +188,45 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
       {board && (
         <p className="mt-1 font-mono text-[11px] text-dim">
           SOL mark {mark !== null ? `$${mark.toFixed(2)}` : "—"} · {snapshotLabel(board.checkedAt)}
-          {board.hunt && <> · Phoenix: scanned {board.hunt.scannedFills} fills, {board.hunt.scannedTraders} traders</>}
-          {perSymbolLine && <> ({perSymbolLine})</>}
+          {board.hunt && <> · Phoenix: {board.hunt.scannedFills} fills, {board.hunt.scannedTraders} traders</>}
           {jupiterLine && <> · {jupiterLine}</>}
         </p>
       )}
       {board && (board.source === "phoenix-live" || board.source === "multi-venue-live") && (
-        <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
-          <Badge tone="live">LIVE</Badge>{" "}
-          {board.source === "multi-venue-live" ? (
-            <>
-              Real open positions from Phoenix Rise and Jupiter Perps. Phoenix: paged fills → trader
-              state. Jupiter: on-chain Position accounts, liquidation derived from entry/collateral/size
-              (0.06% close fee; borrow fees excluded — estimate). Leverage is derived from
-              entry/liquidation (est.). SOL rows open a Rekt Card — the market settles on SOL;
-              BTC/ETH rows are a live leaderboard only.
-            </>
-          ) : (
-            <>
-              Real open positions from Phoenix Rise (paged fills → trader state, SOL + BTC + ETH).
-              Liquidation price is Phoenix&apos;s live cross-margin estimate — it moves; the market
-              snapshots it at creation. Leverage is derived from entry/liquidation (est.). SOL rows
-              open a Rekt Card — the market settles on SOL; BTC/ETH rows are a live leaderboard only.
-              {board.jupiterStatus === "scanning" && " Jupiter Perps scan still running — board is Phoenix only for now."}
-              {board.jupiterStatus === "unavailable" && " Jupiter Perps scan returned nothing usable — board is Phoenix only."}
-            </>
-          )}
-        </p>
+        <>
+          <p className="mt-1 font-mono text-[11px] text-dim">
+            <Badge tone="live">LIVE</Badge> Real open positions · SOL rows open a Rekt Card · BTC/ETH leaderboard only
+          </p>
+          <MethodNote label="How the board works">
+            {board.source === "multi-venue-live" ? (
+              <>
+                Phoenix: paged fills → trader state. Jupiter: on-chain Position accounts, liquidation
+                derived from entry/collateral/size (0.06% close fee; borrow fees excluded — estimate).
+                Leverage is derived from entry/liquidation (est.).
+              </>
+            ) : (
+              <>
+                Phoenix: paged fills → trader state, SOL + BTC + ETH. Liquidation is Phoenix&apos;s live
+                cross-margin estimate — it moves; the market snapshots it at creation. Leverage is
+                derived from entry/liquidation (est.).
+                {board.jupiterStatus === "scanning" && " Jupiter Perps scan still running — board is Phoenix only for now."}
+                {board.jupiterStatus === "unavailable" && " Jupiter Perps scan returned nothing usable — board is Phoenix only."}
+              </>
+            )}
+          </MethodNote>
+        </>
       )}
       {board && board.source === "demo" && (
-        <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
-          <Badge tone="demo">DEMO</Badge>{" "}
-          Simulated positions — the real hunt found nothing rankable right now.
-          Entry/liquidation are computed from the live SOL price.
-          {board.huntNote && <> {board.huntNote}</>}
-        </p>
+        <>
+          <p className="mt-1 font-mono text-[11px] text-dim">
+            <Badge tone="demo">DEMO</Badge> Simulated positions — the real hunt found nothing rankable.
+          </p>
+          {board.huntNote && <MethodNote label="Why demo">{board.huntNote}</MethodNote>}
+        </>
       )}
       {boardError && (
         <div role="alert" className="mt-3 rounded-xl border border-line bg-panel p-3 shadow-card">
           <p className="font-mono text-[12px] text-lava">{boardError}</p>
-          <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
-            The whale hunt could not be reached. Your manual hunt still works once the live SOL price loads.
-          </p>
           <Button size="sm" variant="secondary" onClick={onRetry} className="mt-2">
             Retry the hunt
           </Button>
@@ -217,77 +239,147 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
           ))}
         </div>
       )}
-      <ul className="mt-3 space-y-2">
-        {whales.map((w) => {
-          const d = w.d;
-          const danger = d !== null && d < 5;
-          const bettable = w.symbol === "SOL" || w.demo;
-          const row = (
-            <>
-              <span className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[13px] font-bold text-bone">{truncAddress(w.walletAddress)}</span>
-                {w.demo ? <Badge tone="demo">DEMO</Badge> : <Badge tone="live">LIVE</Badge>}
-                <span className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] font-bold text-ash">{w.symbol}</span>
-                {!w.demo && w.venue && (
-                  <span className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] text-dim">
-                    {w.venue === "jupiter" ? "Jupiter" : "Phoenix"}
+
+      {board && whales.length > 0 && (
+        <>
+          {/* Desktop — the intelligence table. */}
+          <div className="mt-3 hidden overflow-x-auto rounded-xl border border-line bg-panel shadow-card sm:block">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-line font-mono text-[10px] uppercase tracking-wider text-dim">
+                  <th scope="col" className="px-3 py-2.5 font-medium">Wallet</th>
+                  <th scope="col" className="px-2 py-2.5 font-medium">Side</th>
+                  <th scope="col" className="px-2 py-2.5 text-right font-medium">Size</th>
+                  <th scope="col" className="px-2 py-2.5 text-right font-medium">Lev</th>
+                  <th scope="col" className="px-2 py-2.5 text-right font-medium">Liq price</th>
+                  <th scope="col" className="px-2 py-2.5 font-medium">Distance</th>
+                  {!compact && <th scope="col" className="px-2 py-2.5 text-right font-medium">Updated</th>}
+                  <th scope="col" className="px-2 py-2.5"><span className="sr-only">Open</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {whales.map((w) => {
+                  const bettable = w.symbol === "SOL" || w.demo;
+                  return (
+                    <tr
+                      key={`${w.symbol}-${w.walletAddress}`}
+                      onClick={bettable ? () => onHuntWhale(w) : undefined}
+                      className={`border-b border-line last:border-b-0 ${bettable ? "cursor-pointer hover:bg-panel2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60" : ""}`}
+                      tabIndex={bettable ? 0 : undefined}
+                      onKeyDown={bettable ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onHuntWhale(w); } } : undefined}
+                    >
+                      <td className="px-3 py-2.5">
+                        <span className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
+                          <span className="font-mono text-[13px] font-bold text-bone">{truncAddress(w.walletAddress)}</span>
+                          {w.demo ? <Badge tone="demo">DEMO</Badge> : <Badge tone="live">LIVE</Badge>}
+                          <span className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] font-bold text-ash">{w.symbol}</span>
+                          {!w.demo && w.venue && (
+                            <span className="font-mono text-[11px] text-dim">
+                              · {w.venue === "jupiter" ? "Jupiter" : "Phoenix"}
+                            </span>
+                          )}
+                          {!bettable && <Badge tone="demo">Leaderboard only</Badge>}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-2.5"><SideCell side={w.side} /></td>
+                      <td className="whitespace-nowrap px-2 py-2.5 text-right font-mono text-[13px] font-bold text-bone">{formatPositionSize(w.sizeUsd)}</td>
+                      <td className="whitespace-nowrap px-2 py-2.5 text-right font-mono text-[13px] text-bone">
+                        {w.leverage}x <span className="text-[11px] text-dim">est.</span>
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-2.5 text-right font-mono text-[13px] font-bold text-lava">
+                        ${w.liquidation.toFixed(2)}
+                        {!w.demo && w.venue === "jupiter" && <span className="text-[11px] font-normal text-dim"> est.</span>}
+                      </td>
+                      <td className="px-2 py-2.5"><DistanceCell d={w.d} /></td>
+                      {!compact && <td className="whitespace-nowrap px-2 py-2.5 text-right font-mono text-[11px] text-dim">{updated ?? "—"}</td>}
+                      <td className="px-2 py-2.5 text-right">
+                        {bettable ? (
+                          compact ? (
+                            <span title="Open Rekt Card">
+                              <ArrowRight className="h-3.5 w-3.5 text-ash" aria-hidden />
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-ash" title="Open Rekt Card">
+                              Open <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+                            </span>
+                          )
+                        ) : (
+                          <span className="font-mono text-[11px] text-dim">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile — stacked rows, same data, no sideways scroll. */}
+          <ul className="mt-3 space-y-2 sm:hidden">
+            {whales.map((w) => {
+              const bettable = w.symbol === "SOL" || w.demo;
+              const inner = (
+                <>
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[13px] font-bold text-bone">{truncAddress(w.walletAddress)}</span>
+                    {w.demo ? <Badge tone="demo">DEMO</Badge> : <Badge tone="live">LIVE</Badge>}
+                    <span className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] font-bold text-ash">{w.symbol}</span>
+                    {!w.demo && w.venue && (
+                      <span className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] text-dim">
+                        {w.venue === "jupiter" ? "Jupiter" : "Phoenix"}
+                      </span>
+                    )}
+                    {!bettable && <Badge tone="demo">Leaderboard only</Badge>}
+                    <span className="ml-auto"><SideCell side={w.side} /></span>
                   </span>
-                )}
-                {!bettable && <Badge tone="demo">LEADERBOARD ONLY</Badge>}
-                <span className={`flex items-center gap-1 font-mono text-[11px] ${w.side === "long" ? "text-molten" : "text-lava"}`}>
-                  {w.side === "long" ? <TrendingUp className="h-3 w-3" aria-hidden /> : <TrendingDown className="h-3 w-3" aria-hidden />}
-                  {w.side === "long" ? "LONG" : "SHORT"}
-                </span>
-                <span className="ml-auto font-mono text-[13px] font-bold text-bone">{formatPositionSize(w.sizeUsd)} <span className="text-[11px] font-normal text-dim">position</span></span>
-              </span>
-              <span className="mt-3 grid grid-cols-3 gap-3">
-                <Stat label="Leverage" value={<>{w.leverage}x <span className="text-[11px] font-medium text-dim">est.</span></>} />
-                <Stat
-                  label="Liquidation"
-                  value={
-                    !w.demo && w.venue === "jupiter" ? (
-                      <>
-                        ${w.liquidation.toFixed(2)} <span className="text-[11px] font-medium text-dim">est.</span>
-                      </>
+                  <span className="mt-2.5 grid grid-cols-3 gap-3">
+                    <span className="min-w-0">
+                      <span className="block font-mono text-[10px] uppercase tracking-wider text-dim">Size</span>
+                      <span className="mt-1 block truncate font-mono text-[14px] font-bold text-bone">{formatPositionSize(w.sizeUsd)}</span>
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block font-mono text-[10px] uppercase tracking-wider text-dim">Lev</span>
+                      <span className="mt-1 block font-mono text-[14px] font-bold text-bone">
+                        {w.leverage}x <span className="text-[11px] font-normal text-dim">est.</span>
+                      </span>
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block font-mono text-[10px] uppercase tracking-wider text-dim">Liq price</span>
+                      <span className="mt-1 block font-mono text-[14px] font-bold text-lava">
+                        ${w.liquidation.toFixed(2)}
+                        {!w.demo && w.venue === "jupiter" && <span className="text-[11px] font-normal text-dim"> est.</span>}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="mt-2.5 block"><DistanceCell d={w.d} /></span>
+                  <span className="mt-1.5 flex items-center justify-between font-mono text-[11px] text-dim">
+                    <span>Updated {updated ? `${updated} UTC` : "—"}</span>
+                    {bettable ? (
+                      <span className="flex items-center gap-1 text-ash">
+                        Open Rekt Card <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+                      </span>
                     ) : (
-                      `$${w.liquidation.toFixed(2)}`
-                    )
-                  }
-                  valueClassName="text-lava"
-                />
-                <Stat label="Distance to liq" value={d !== null ? `${d.toFixed(1)}%` : "—"} />
-              </span>
-              <span className="mt-3 block h-2.5 w-full overflow-hidden rounded-full bg-line">
-                <span
-                  className={`block h-2.5 volcanic-heat ${danger ? "liq-danger" : ""}`}
-                  style={{ width: `${d !== null ? 100 - d : 0}%` }}
-                />
-              </span>
-              <span className="mt-1.5 flex items-center justify-between font-mono text-[11px] text-dim">
-                <span>{d !== null ? `${d.toFixed(1)}% to liquidation` : "—"}</span>
-                {bettable ? (
-                  <span className="flex items-center gap-1 text-ash">
-                    Open Rekt Card <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+                      <span>Market settles on SOL</span>
+                    )}
                   </span>
-                ) : (
-                  <span>Market settles on SOL — this row is a live leaderboard entry</span>
-                )}
-              </span>
-            </>
-          );
-          return (
-            <li key={`${w.symbol}-${w.walletAddress}`} className="overflow-hidden rounded-2xl border border-line bg-panel shadow-card">
-              {bettable ? (
-                <button onClick={() => onHuntWhale(w)} className="block w-full rounded-2xl px-4 py-3 text-left transition-colors hover:bg-panel2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60">
-                  {row}
-                </button>
-              ) : (
-                <div className="block w-full rounded-2xl px-4 py-3 text-left">{row}</div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                </>
+              );
+              return (
+                <li key={`${w.symbol}-${w.walletAddress}`} className="overflow-hidden rounded-2xl border border-line bg-panel shadow-card">
+                  {bettable ? (
+                    <button onClick={() => onHuntWhale(w)} className="block w-full rounded-2xl px-4 py-3 text-left transition-colors hover:bg-panel2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60">
+                      {inner}
+                    </button>
+                  ) : (
+                    <div className="block w-full rounded-2xl px-4 py-3 text-left">{inner}</div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+
       {viewAllHref && board && board.whales.length > whales.length && (
         <Link href={viewAllHref} className="mt-3 flex items-center justify-end gap-1 font-mono text-[12px] font-bold text-eruption hover:underline">
           View all {board.whales.length} whales <ArrowRight className="h-3.5 w-3.5" aria-hidden />
@@ -300,9 +392,6 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
             No live price — no board.
           </p>
           <p className="mt-1 font-mono text-[12px] text-dim">{board.markNote}</p>
-          <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
-            Hunt a wallet by hand on the Hunter page — the manual hunt prices off the live SOL mark once it loads.
-          </p>
         </div>
       )}
     </section>

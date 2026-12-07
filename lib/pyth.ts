@@ -20,6 +20,21 @@
  * verification_level 1, then PriceMessage: feed_id 32, price i64, conf u64,
  * exponent i32, publish_time i64, prev_price i64, prev_conf u64,
  * ema_price i64, ema_conf u64, posted_slot u64.
+ *
+ * RPC FALLBACK (added 2026-12-07, live /api/price 503s): the configured
+ * endpoint (HELIUS_RPC_URL) can fail to answer while the feed itself is
+ * fresh — read through the same URL from the sandbox returned $59.6 at
+ * 6–13s old while the deployed route 503'd. pushPrice therefore tries the
+ * configured connection first and, on null/error, re-reads the SAME
+ * account through the public devnet RPC with the SAME 60s freshness gate.
+ * Still Pyth push only — it only changes which RPC answers. No Jupiter
+ * fallback for settlement, ever.
+ *
+ * Root-cause note: the devnet Pyth publisher pushes irregularly
+ * (measured 2026-12-07: 16–45s between publishes), so the 60s gate is
+ * marginal by design — a single delayed publish can trip it, and when it
+ * trips the route 503s honestly. The fallback covers RPC failure; a
+ * genuinely stale publish still returns null on both RPCs.
  */
 import { Connection, PublicKey } from "@solana/web3.js";
 import { getConnection } from "./solana";
@@ -67,11 +82,15 @@ export function isFreshPushPrice(publishTimeUnix: number, nowUnix = Math.floor(D
   return publishTimeUnix > 0 && nowUnix - publishTimeUnix <= PUSH_MAX_AGE_SECS;
 }
 
+/** Public devnet RPC — fallback when the configured endpoint cannot answer. */
+export const PUBLIC_DEVNET_RPC_URL = "https://api.devnet.solana.com";
+
 /**
- * Read the on-chain Pyth push SOL/USD price. Returns null when the account
- * is missing, the feed id does not match SOL/USD, or the publish is stale.
+ * Single read attempt of the on-chain Pyth push SOL/USD price from one
+ * connection. Returns null when the account is missing, the feed id does
+ * not match SOL/USD, or the publish is stale (>60s).
  */
-export async function pushPrice(connection: Connection = getConnection()): Promise<SettlementPrice | null> {
+export async function readPushPrice(connection: Connection): Promise<SettlementPrice | null> {
   try {
     const info = await connection.getAccountInfo(SOL_USD_PUSH_PUBKEY, "confirmed");
     if (!info) return null;
@@ -84,6 +103,27 @@ export async function pushPrice(connection: Connection = getConnection()): Promi
   } catch {
     return null;
   }
+}
+
+/**
+ * Read the on-chain Pyth push SOL/USD price. Tries the given (or
+ * configured) connection first; on null/error, re-reads the SAME account
+ * through the public devnet RPC with the SAME 60s freshness gate, so one
+ * bad RPC never takes the price down. Still Pyth push only — no Jupiter
+ * fallback for settlement. Returns null when the publish is stale or
+ * unavailable on both endpoints, and callers must refuse to resolve.
+ *
+ * `fallbackConnection` is a test seam only: production callers leave it
+ * unset and the public devnet RPC is used.
+ */
+export async function pushPrice(
+  connection: Connection = getConnection(),
+  fallbackConnection?: Connection,
+): Promise<SettlementPrice | null> {
+  const primary = await readPushPrice(connection);
+  if (primary) return primary;
+  const fallback = fallbackConnection ?? new Connection(PUBLIC_DEVNET_RPC_URL, "confirmed");
+  return readPushPrice(fallback);
 }
 
 /** Settlement price: push only. Null means "refuse to resolve". */

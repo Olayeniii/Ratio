@@ -11,7 +11,8 @@ import {
   truncAddress,
 } from "./liquidation";
 import { evaluateKeeper } from "./keeper";
-import { decodePriceUpdateV2, isFreshPushPrice } from "./pyth";
+import { decodePriceUpdateV2, isFreshPushPrice, pushPrice } from "./pyth";
+import type { Connection } from "@solana/web3.js";
 import { onChainName, whaleMarketName } from "./markets";
 import { buildRealBoard, buildWhaleBoard, closestSolWhale, takeTopWhales, type LiveWhale } from "./whales";
 import { decodeJupiterPosition, jupiterLiquidationPrice } from "./jupiter";
@@ -197,6 +198,67 @@ describe("Pyth push PriceUpdateV2 decoding", () => {
     expect(isFreshPushPrice(1796654049, now)).toBe(false); // 61s old
     expect(isFreshPushPrice(0, now)).toBe(false);
   });
+
+  // Fallback tests (added 2026-12-07, live /api/price 503s): pushPrice tries
+  // the given connection first, then a fallback connection, on the SAME
+  // account with the SAME 60s gate. Mock connections stand in for the RPCs
+  // — no live network in these tests.
+  function freshBlob(nowSec: number): Buffer {
+    // Patch publish_time (i64 at offset 93 in the PriceUpdateV2 layout)
+    // of the captured account bytes to `nowSec`.
+    const buf = Buffer.from(b64, "base64");
+    buf.writeBigInt64LE(BigInt(nowSec), 93);
+    return buf;
+  }
+  function mockConn(data: Buffer | Error) {
+    let calls = 0;
+    const conn = {
+      getAccountInfo: async () => {
+        calls++;
+        if (data instanceof Error) throw data;
+        return { data };
+      },
+      calls: () => calls,
+    };
+    return conn as unknown as Connection & { calls: () => number };
+  }
+
+  it("primary fresh → returns the price, fallback never consulted", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const primary = mockConn(freshBlob(now));
+    const fallback = mockConn(freshBlob(now));
+    const p = await pushPrice(primary, fallback);
+    expect(p).not.toBeNull();
+    expect(p!.price).toBeCloseTo(60.29504641, 6);
+    expect(p!.source).toBe("pyth-push-devnet");
+    expect(fallback.calls()).toBe(0);
+  });
+
+  it("primary throws → falls back to the fallback connection", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const primary = mockConn(new Error("fetch failed"));
+    const fallback = mockConn(freshBlob(now));
+    const p = await pushPrice(primary, fallback);
+    expect(p).not.toBeNull();
+    expect(p!.price).toBeCloseTo(60.29504641, 6);
+    expect(fallback.calls()).toBe(1);
+  });
+
+  it("primary stale → falls back and still returns a fresh price", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const primary = mockConn(freshBlob(now - 120)); // 120s old
+    const fallback = mockConn(freshBlob(now));
+    const p = await pushPrice(primary, fallback);
+    expect(p).not.toBeNull();
+    expect(p!.ageSecs).toBeLessThanOrEqual(60);
+  });
+
+  it("both endpoints fail → null (honest 503, never a fabricated price)", async () => {
+    const primary = mockConn(new Error("fetch failed"));
+    const fallback = mockConn(new Error("fetch failed"));
+    const p = await pushPrice(primary, fallback);
+    expect(p).toBeNull();
+  });
 });
 
 describe("market naming", () => {
@@ -227,9 +289,9 @@ describe("phoenix live-whale ranking", () => {
   // Real fixtures from the proof agent's live hunt, 2026-12-07 14:42 UTC,
   // mark SOL $60.84 (proof/PROOF.md §1c, whale-hunt-run2.log).
   const live = [
-    { authority: "EfMwzsjP6RgvpzRB6ZN1ZWBDSLHCKm6DUgPiF3vESKne", symbol: "SOL" as const, side: "short" as const, entry: 83.66, liquidation: 72.43, positionValueUsd: -203109.6, riskState: "healthy", riskTier: "safe", venue: "phoenix", mark: 60.84 },
-    { authority: "TEY5zgBjT247DQ5n9EiHrLmHW6TZmxRFRqLqGf4FQNQ", symbol: "SOL" as const, side: "short" as const, entry: 81.06, liquidation: 72.72, positionValueUsd: -199652.6, riskState: "healthy", riskTier: "safe", venue: "phoenix", mark: 60.84 },
-    { authority: "J7cQBzPGC68ePJj2NCS6uQdg5t9yLmQp4zvNmsCZNbrH", symbol: "SOL" as const, side: "short" as const, entry: 60.97, liquidation: 504.63, positionValueUsd: -4159.63, riskState: "healthy", riskTier: "safe", venue: "phoenix", mark: 60.84 },
+    { authority: "EfMwzsjP6RgvpzRB6ZN1ZWBDSLHCKm6DUgPiF3vESKne", symbol: "SOL" as const, side: "short" as const, entry: 83.66, liquidation: 72.43, positionValueUsd: -203109.6, riskState: "healthy", riskTier: "safe", venue: "phoenix" as const, mark: 60.84 },
+    { authority: "TEY5zgBjT247DQ5n9EiHrLmHW6TZmxRFRqLqGf4FQNQ", symbol: "SOL" as const, side: "short" as const, entry: 81.06, liquidation: 72.72, positionValueUsd: -199652.6, riskState: "healthy", riskTier: "safe", venue: "phoenix" as const, mark: 60.84 },
+    { authority: "J7cQBzPGC68ePJj2NCS6uQdg5t9yLmQp4zvNmsCZNbrH", symbol: "SOL" as const, side: "short" as const, entry: 60.97, liquidation: 504.63, positionValueUsd: -4159.63, riskState: "healthy", riskTier: "safe", venue: "phoenix" as const, mark: 60.84 },
   ];
 
   it("ranks the real hunt's whales closest to rekt first", () => {
@@ -243,8 +305,8 @@ describe("phoenix live-whale ranking", () => {
   it("skips positions with no computable liquidation price (-1) and dust", () => {
     const ranked = rankPositions([
       ...live,
-      { authority: "NoLiq11111111111111111111111111111111111111", symbol: "SOL" as const, side: "long" as const, entry: 60, liquidation: -1, positionValueUsd: 50000, riskState: null, riskTier: null, venue: "phoenix", mark: 60.84 },
-      { authority: "Dust1111111111111111111111111111111111111111", symbol: "SOL" as const, side: "long" as const, entry: 60, liquidation: 55, positionValueUsd: -2.43, riskState: null, riskTier: null, venue: "phoenix", mark: 60.84 },
+      { authority: "NoLiq11111111111111111111111111111111111111", symbol: "SOL" as const, side: "long" as const, entry: 60, liquidation: -1, positionValueUsd: 50000, riskState: null, riskTier: null, venue: "phoenix" as const, mark: 60.84 },
+      { authority: "Dust1111111111111111111111111111111111111111", symbol: "SOL" as const, side: "long" as const, entry: 60, liquidation: 55, positionValueUsd: -2.43, riskState: null, riskTier: null, venue: "phoenix" as const, mark: 60.84 },
     ]);
     expect(ranked).toHaveLength(3);
   });
@@ -343,7 +405,7 @@ describe("phoenix live-whale ranking", () => {
       distancePct,
       riskState: null,
       riskTier: null,
-      venue: "phoenix",
+      venue: "phoenix" as const,
     });
     const ordered = orderBoardWhales([
       mk("BTC", "BtcFar", 40, -500000),
@@ -366,7 +428,7 @@ describe("phoenix live-whale ranking", () => {
       distancePct,
       riskState: null,
       riskTier: null,
-      venue: "phoenix",
+      venue: "phoenix" as const,
     });
     const rows = [mk("SOL", "Small", 2, -5000), mk("BTC", "Big", 40, -900000), mk("SOL", "Mid", 10, -200000)];
     expect(sortBoardWhales(rows, "size").map((w) => w.authority)).toEqual(["Big", "Mid", "Small"]);
@@ -375,7 +437,7 @@ describe("phoenix live-whale ranking", () => {
 
   it("ranks positions across markets by distance (mark is per-symbol)", () => {
     const ranked = rankPositions([
-      { authority: "BtcWhale", symbol: "BTC", side: "long" as const, entry: 47000, liquidation: 46000, positionValueUsd: 500000, riskState: null, riskTier: null, venue: "phoenix", mark: 47700 },
+      { authority: "BtcWhale", symbol: "BTC", side: "long" as const, entry: 47000, liquidation: 46000, positionValueUsd: 500000, riskState: null, riskTier: null, venue: "phoenix" as const, mark: 47700 },
       { authority: "SolWhale", symbol: "SOL", side: "short" as const, entry: 83.66, liquidation: 72.43, positionValueUsd: -203109.6, riskState: "healthy", riskTier: "safe", venue: "phoenix", mark: 60.84 },
     ]);
     expect(ranked.map((w) => w.authority)).toEqual(["BtcWhale", "SolWhale"]);
@@ -502,8 +564,8 @@ describe("jupiter perps — second whale source", () => {
       ),
       72,
     );
-    buf.writeBigInt64LE(1_765_000_000n, 136); // openTime
-    buf.writeBigInt64LE(1_765_100_000n, 144); // updateTime
+    buf.writeBigInt64LE(BigInt(1_765_000_000), 136); // openTime
+    buf.writeBigInt64LE(BigInt(1_765_100_000), 144); // updateTime
     buf.writeUInt8(overrides.side ?? 1, 152);
     buf.writeBigUInt64LE(BigInt(Math.round((overrides.price ?? 60.68) * 1e6)), 153);
     buf.writeBigUInt64LE(BigInt(Math.round((overrides.sizeUsd ?? 1_242_251) * 1e6)), 161);

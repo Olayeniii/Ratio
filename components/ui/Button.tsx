@@ -3,10 +3,11 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 /**
  * Button — discriminated-union variants (api-and-interface-design skill:
  * contract first, variants explicit). Flat colours only — the primary
- * variant is a flat Eruption fill, NOT a gradient (Esta 2026-12-07 16:43).
+ * variant is a flat Magma fill, NOT a gradient (Esta 2026-12-07 16:43).
  * Radius, height and focus ring come from the design-system tokens;
  * every state is explicit: default / hover / focus-visible / active /
  * disabled (50% opacity, shadcn) / loading (spinner + label kept).
+ * Terminal: labels are uppercase mono-style (bold, tracked-out).
  *
  * Sizes follow shadcn: sm 32px, md 40px, lg 48px (44px+ on touch).
  */
@@ -15,9 +16,9 @@ type Variant = "primary" | "secondary" | "ghost" | "danger";
 type Size = "sm" | "md" | "lg";
 
 const variants: Record<Variant, string> = {
-  // Flat Eruption. Depth is a soft shadow, not a gradient.
+  // Flat Magma. Depth is a soft shadow, not a gradient.
   primary:
-    "bg-eruption text-white shadow-glow hover:bg-[#FF6A3D] active:translate-y-px active:shadow-none",
+    "bg-eruption text-white shadow-glow hover:bg-[#F4603B] active:translate-y-px active:shadow-none",
   secondary:
     "border border-line bg-ink text-bone hover:bg-panel2 active:translate-y-px",
   ghost: "text-ash hover:bg-panel2 hover:text-bone active:translate-y-px",
@@ -51,7 +52,7 @@ export default function Button({
       type="button"
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg font-extrabold tracking-wide transition-all duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60 disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${sizes[size]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg font-extrabold uppercase tracking-wider transition-all duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60 disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${sizes[size]} ${className}`}
       {...rest}
     >
       {loading ? (

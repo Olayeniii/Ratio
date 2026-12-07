@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { DEFAULT_DEPOSIT_USDC, DEFAULT_INITIAL_PRICE_BPS, EXPLORER_TX, MIN_DURATION_SECS } from "@/lib/constants";
-import { deadlineLabel, isValidSolanaAddress, truncAddress, type Side } from "@/lib/liquidation";
+import { deadlineLabel, isValidSolanaAddress, truncAddress } from "@/lib/liquidation";
 import { getMarket, onChainName, saveMarket, whaleMarketName } from "@/lib/markets";
 import { payerClient } from "@/lib/solana";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { verifySolPosition } from "@/lib/verify-position";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * POST /api/create-market { walletAddress, deadline, symbol, side, entry, liquidation, leverage }
+ * POST /api/create-market { walletAddress, deadline, symbol? }
+ * Position (side/entry/liquidation/leverage) is verified server-side.
  * Creates a real pm-AMM market on devnet with the server payer as creator
  * (creator = resolution authority). 503 if no payer is configured — the UI
  * shows that error, never a fake marketId.
@@ -18,29 +21,34 @@ export const dynamic = "force-dynamic";
  * question, position and liquidation price live in the metadata store.
  */
 export async function POST(req: NextRequest) {
+  // Spam guard: every market is seeded from the server payer's mUSDC.
+  const ip = clientIp(req.headers);
+  if (!rateLimit(`create:${ip}`, 5, 10 * 60_000) || !rateLimit("create:global", 60, 60 * 60_000)) {
+    return NextResponse.json({ error: "Too many markets created — try again in a few minutes." }, { status: 429 });
+  }
+
   const body = await req.json().catch(() => ({}));
   const walletAddress = typeof body.walletAddress === "string" ? body.walletAddress.trim() : "";
   const symbol = typeof body.symbol === "string" ? body.symbol.toUpperCase() : "SOL";
-  const side: Side = body.side === "short" ? "short" : body.side === "long" ? "long" : (null as unknown as Side);
-  const entry = typeof body.entry === "number" ? body.entry : NaN;
-  const liquidation = typeof body.liquidation === "number" ? body.liquidation : NaN;
-  const leverage = typeof body.leverage === "number" ? body.leverage : NaN;
   const deadlineRaw = typeof body.deadline === "string" ? body.deadline : "";
 
   if (!isValidSolanaAddress(walletAddress)) {
     return NextResponse.json({ error: "walletAddress must be a valid Solana address" }, { status: 400 });
   }
-  if (!side) {
-    return NextResponse.json({ error: 'side must be "long" or "short"' }, { status: 400 });
+  // The market settles on SOL/USD — enforced here, not only in the UI.
+  if (symbol !== "SOL") {
+    return NextResponse.json({ error: "Only SOL positions can be bet on — the market settles on SOL/USD." }, { status: 400 });
   }
-  if (!isFinite(entry) || entry <= 0 || !isFinite(liquidation) || liquidation <= 0 || !isFinite(leverage) || leverage < 1) {
-    return NextResponse.json({ error: "entry, liquidation (> 0) and leverage (>= 1) are required" }, { status: 400 });
+  // Entry / liquidation / side / leverage are read by the SERVER from the
+  // venue. Client-sent numbers are ignored (they used to be trusted).
+  const position = await verifySolPosition(walletAddress);
+  if (!position) {
+    return NextResponse.json(
+      { error: "No open SOL perp position with a liquidation price found for this wallet on Phoenix or Jupiter Perps." },
+      { status: 404 },
+    );
   }
-  // NOTE: no long-must-be-below / short-must-be-above check here. That
-  // geometry holds for an isolated position, but Phoenix's liquidation
-  // price is a cross-margin account estimate and can sit on either side
-  // of entry (e.g. a profitable short whose liq is below its entry).
-  // The keeper rule is purely: long rekt iff mark <= liq, short iff mark >= liq.
+  const { side, entry, liquidation, leverage } = position;
   const deadline = deadlineRaw ? new Date(deadlineRaw) : null;
   if (!deadline || isNaN(deadline.getTime()) || deadline.getTime() <= Date.now() + MIN_DURATION_SECS * 1000) {
     return NextResponse.json(
@@ -107,6 +115,8 @@ export async function POST(req: NextRequest) {
       entry,
       liquidation,
       leverage,
+      venue: position.venue,
+      demo: position.demo,
       deadline: deadline.toISOString(),
     });
   } catch (e) {

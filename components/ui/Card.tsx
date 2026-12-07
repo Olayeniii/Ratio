@@ -29,7 +29,7 @@ export function CardHeader({ children, className = "" }: { children: ReactNode; 
 }
 
 export function CardTitle({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <h2 className={`text-[13px] font-bold tracking-wide text-bone ${className}`}>{children}</h2>;
+  return <h2 className={`text-[13px] font-bold uppercase tracking-widest text-bone ${className}`}>{children}</h2>;
 }
 
 export function CardDescription({ children, className = "" }: { children: ReactNode; className?: string }) {

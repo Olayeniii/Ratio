@@ -18,7 +18,7 @@ export default function Stat({
 }) {
   return (
     <span className="min-w-0">
-      <span className="block font-mono text-[10px] uppercase tracking-wider text-dim">{label}</span>
+      <span className="block font-mono text-[10px] uppercase tracking-widest text-dim">{label}</span>
       <span className={`mt-1 block truncate font-mono text-[19px] font-bold leading-none ${valueClassName}`}>
         {value}
       </span>

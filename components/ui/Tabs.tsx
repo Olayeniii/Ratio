@@ -28,7 +28,7 @@ export function TabsTrigger({
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={`flex-1 rounded-md px-3 py-2 text-[13px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60 ${
+      className={`flex-1 rounded-md px-3 py-2 text-[13px] font-bold uppercase tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60 ${
         active ? "bg-panel2 text-bone shadow-card" : "text-dim hover:bg-panel2 hover:text-bone"
       }`}
     >

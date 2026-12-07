@@ -4,11 +4,11 @@
 
 :root {
   --ink: #101010;
-  --panel: #1B1413;
+  --panel: #211411;
   --line: #3A1B17;
   /* Flat colours only — no explicit gradients (Esta 2026-12-07 16:43).
-     Lava #C93620 / Eruption #F05228 are flat accents, Molten Gold #FFAD43
-     flat for live/highlights, on Obsidian/Basalt. A tonal step between
+     Lava #C93620 / Magma #F04D2B are flat accents, Amber #FFAD45
+     flat for live/highlights, on Obsidian/Charcoal. A tonal step between
      surfaces (panel → panel2 → ink) is the only depth. */
   --radius: 12px;
 }
@@ -24,7 +24,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Primary CTA: flat Eruption. Depth is a soft shadow, never a gradient.
+/* Terminal data: tabular figures everywhere mono type appears, so
+   prices, distances and counts never jitter as they tick. */
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Primary CTA: flat Magma. Depth is a soft shadow, never a gradient.
    (The .volcanic-cta class was removed 2026-12-07: the last raw <button>
    using it became the Button component with its loading state.) */
 
@@ -36,7 +42,7 @@ body {
 }
 
 ::selection {
-  background: #f05228;
+  background: #f04d2b;
   color: #fff;
 }
 

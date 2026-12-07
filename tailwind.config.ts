@@ -4,22 +4,24 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Volcanic UI tokens (ChatGPT review 2026-12-07, merged with the
-        // approved Volcanic brand gradient). Red communicates danger only,
-        // never decoration: a healthy position must not look like an emergency.
-        // Brand gradient stops stay: #0D0D0D → #3A0A0A → #A10E0E → #FF4D1C → #FFB347, 180°.
-        // SURVIVE is gold, not green — the palette has no green.
+        // Pressure Terminal palette (ChatGPT review 2026-12-07, approved
+        // by Esta 2026-12-07 20:27 — design + implementation, complete
+        // redesign). Flat colours only: no gradients rendered anywhere,
+        // the Volcanic brand gradient lives only as a brand definition.
+        // Red communicates danger only, never decoration: a healthy
+        // position must not look like an emergency. SURVIVE is gold,
+        // not green — the palette has no green.
         ink: "#101010", // Obsidian — main background
-        panel: "#1B1413", // Basalt — cards and input backgrounds
-        panel2: "#241A17",
+        panel: "#211411", // Charcoal — cards and input backgrounds
+        panel2: "#2A1B17", // one tonal step up from Charcoal
         line: "#3A1B17", // Magma — panel borders and selected surfaces
-        blood: "#A10E0E", // brand deep red (gradient stop)
+        blood: "#A10E0E", // brand deep red
         blooddim: "#3A0A0A",
         lava: "#C93620", // liquidation warnings / critical states
-        eruption: "#F05228", // primary CTA / brand accent
+        eruption: "#F04D2B", // Magma — primary CTA / brand accent
         ember: "#FF4D1C",
-        gold: "#FFB347", // brand gold (gradient stop)
-        molten: "#FFAD43", // Molten Gold — live data / selected states
+        gold: "#FFB347", // brand gold
+        molten: "#FFAD45", // Amber — live data / selected states
         bone: "#E9E0D8", // Ash — primary text
         ash: "#E9E0D8",
         dim: "#93827B", // Smoke — secondary text
@@ -38,7 +40,7 @@ const config: Config = {
       // glow. No shadow-heavy design, no layered depth on plain cards.
       boxShadow: {
         card: "0 1px 2px rgba(0, 0, 0, 0.45)",
-        glow: "0 10px 28px rgba(240, 82, 40, 0.35)",
+        glow: "0 10px 28px rgba(240, 77, 43, 0.35)",
       },
     },
   },

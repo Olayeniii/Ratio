@@ -132,13 +132,16 @@ export function sortBoardWhales(whales: RealPosition[], sort: "distance" | "size
   return orderBoardWhales(whales);
 }
 
-/** Pure: rank positions by distance to liquidation, closest to rekt first. */
+/** Pure: rank positions by distance to liquidation, closest to rekt first.
+ * minPositionUsd defaults to the board's $1,000 whale minimum; the
+ * per-wallet hunt (lib/hunt.ts) passes 0 — any open position qualifies. */
 export function rankPositions(
   positions: Array<Omit<RealPosition, "distancePct" | "leverage"> & { mark: number }>,
+  minPositionUsd: number = MIN_POSITION_USD,
 ): RealPosition[] {
   return positions
     .filter((p) => isFinite(p.liquidation) && p.liquidation > 0)
-    .filter((p) => isFinite(p.positionValueUsd) && Math.abs(p.positionValueUsd) >= MIN_POSITION_USD)
+    .filter((p) => isFinite(p.positionValueUsd) && Math.abs(p.positionValueUsd) >= minPositionUsd)
     .map((p) => ({
       ...p,
       leverage: deriveLeverage(p.entry, p.liquidation, p.side),
@@ -282,8 +285,11 @@ export interface HuntResult {
 async function fetchFills(symbol: string, target: number): Promise<PhoenixFill[]> {
   const out: PhoenixFill[] = [];
   let cursor: string | undefined;
+  // limit=500 returns the full target in one call (verified live
+  // 2026-12-07: 500 rows in ~0.5s vs 5 pages at limit=100 in ~2.7s).
+  // The loop keeps paging if the API ever caps lower than requested.
   for (let page = 0; page < 10 && out.length < target; page++) {
-    const url = `${PHOENIX_API}/v1/trades/${symbol}/fills?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const url = `${PHOENIX_API}/v1/trades/${symbol}/fills?limit=${Math.min(500, target)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
     const body = (await fetchJson(url, `${symbol} fills p${page}`)) as {
       data?: PhoenixFill[];
       nextCursor?: string;
@@ -337,13 +343,16 @@ export async function huntWhales(opts?: {
   const wantSol = opts?.wantSol ?? 6;
   const wantOther = opts?.wantOther ?? 4;
 
-  const marks = Object.fromEntries(
-    await Promise.all(symbols.map(async (s) => [s, await phoenixMarkPrice(s)] as const)),
-  );
+  // Marks + fills run concurrently — marks are only needed at ranking
+  // time, so there is no reason to serialise them before the fills.
+  const [marksEntries, fillsBySymbol] = await Promise.all([
+    Promise.all(symbols.map(async (s) => [s, await phoenixMarkPrice(s)] as const)),
+    // Page fills per symbol, in parallel (500/symbol ≈ 15–30 min of trading).
+    Promise.all(symbols.map((s) => fetchFills(s, fillsPerSymbol))),
+  ]);
+  const marks = Object.fromEntries(marksEntries);
   const mark = marks[SETTLEMENT_SYMBOL];
 
-  // 1. Page fills per symbol, in parallel (500/symbol ≈ 15–30 min of trading).
-  const fillsBySymbol = await Promise.all(symbols.map((s) => fetchFills(s, fillsPerSymbol)));
   const allFills = fillsBySymbol.flat();
   // Biggest trades first PER SYMBOL — a global |quoteQty| sort would let one
   // BTC fill ($176k) crowd every SOL fill ($7k) out of the candidate list.
@@ -352,12 +361,20 @@ export async function huntWhales(opts?: {
   // 2. Resolve authorities from tx signatures, bounded parallel.
   // The public mainnet RPC 429s getTransaction hard under burst load
   // (observed live 2026-12-07: 90 lookups at concurrency 6 → most failed,
-  // only 11 traders found). Concurrency 3 + a 250ms pause per lookup
-  // stays under the limit; the 60s cache makes repeat loads instant.
-  // At deploy, set MAINNET_RPC_URL to a keyed endpoint (e.g. Helius
-  // mainnet) for a faster, reliable hunt — the public RPC is a fallback.
+  // only 11 traders found). On the public fallback endpoint, concurrency 3
+  // + a 250ms pause per lookup stays under the limit; the 60s cache makes
+  // repeat loads instant. On a keyed endpoint (MAINNET_RPC_URL set, e.g.
+  // Helius mainnet, 50 RPS on the Developer plan), the burst budget is far
+  // higher, so the hunt runs hotter — the cold-cache hunt is the route's
+  // critical path (measured 2026-12-07: 27s public / 14s keyed at
+  // concurrency 3; ~7s keyed at 12). 12 concurrent getTransaction is
+  // ~35 req/s peak, inside the keyed budget; withRetry still caps a
+  // failing lookup at 3 tries.
+  const keyedRpc = Boolean(process.env.MAINNET_RPC_URL);
+  const txConcurrency = keyedRpc ? 12 : 3;
+  const txPauseMs = keyedRpc ? 50 : 250;
   const mainnet = new Connection(MAINNET_RPC_URL, "confirmed");
-  const authorities = await mapWithConcurrency(prioritized, 3, async ({ sig }) => {
+  const authorities = await mapWithConcurrency(prioritized, txConcurrency, async ({ sig }) => {
     let tx: unknown;
     try {
       tx = await withRetry(
@@ -367,7 +384,7 @@ export async function huntWhales(opts?: {
     } catch {
       tx = null;
     }
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, txPauseMs));
     if (!tx) return null;
     return extractAuthority(tx);
   });
@@ -433,13 +450,97 @@ export async function huntWhales(opts?: {
   };
 }
 
-// ---- 60s in-memory cache so UI polling doesn't re-run the hunt ----
-let cached: { at: number; result: HuntResult } | null = null;
-const CACHE_MS = 60_000;
+// ---- Stale-while-revalidate hunt cache — the route NEVER blocks on a cold hunt ----
+//
+// The cold-cache hunt takes ~8s on a keyed RPC (27s on the public fallback),
+// and Vercel serverless instances start cold with an empty module cache.
+// Awaiting the full hunt in the route therefore timed the route out (60s,
+// empty body — the board stuck on skeletons live, 2026-12-07). So the hunt
+// runs in the background behind this cache, exactly like the Jupiter scan
+// (lib/jupiter.ts): the route serves whatever is cached immediately and
+// the refresh fills it in. `waitPhoenixHunt` lets a caller wait briefly
+// for a cold hunt to land instead of answering with the scanning board.
+//
+// Cache TTL 60s (same as before); a failed refresh is not retried for
+// 30s so a persistently failing hunt does not retry-storm every request.
+let phoenixCache: { at: number; result: HuntResult } | null = null;
+let phoenixRefresh: Promise<HuntResult> | null = null;
+let phoenixFailedAt = 0;
+let phoenixLastError: string | null = null;
+const PHOENIX_CACHE_MS = 60_000;
+const PHOENIX_RETRY_MS = 30_000;
 
+function startPhoenixRefresh(): Promise<HuntResult> {
+  if (!phoenixRefresh) {
+    phoenixRefresh = huntWhales()
+      .then((r) => {
+        phoenixCache = { at: Date.now(), result: r };
+        phoenixRefresh = null;
+        phoenixLastError = null;
+        return r;
+      })
+      .catch((e) => {
+        phoenixRefresh = null;
+        phoenixFailedAt = Date.now();
+        phoenixLastError = e instanceof Error ? e.message : String(e);
+        throw e;
+      });
+  }
+  return phoenixRefresh;
+}
+
+export type PhoenixHuntState = {
+  result: HuntResult | null;
+  status: "ready" | "scanning" | "unavailable";
+  error?: string;
+};
+
+/**
+ * Non-blocking read of the Phoenix hunt. Fresh cache → ready immediately.
+ * Stale cache → served immediately while a refresh runs in the background
+ * (status "scanning"). No cache yet → starts the refresh and reports
+ * "scanning" (result null). A recent failed refresh with no retry due
+ * reports "unavailable" with the error instead of spinning.
+ */
+export function getPhoenixHunt(): PhoenixHuntState {
+  const now = Date.now();
+  if (phoenixCache && now - phoenixCache.at < PHOENIX_CACHE_MS) {
+    return { result: phoenixCache.result, status: "ready" };
+  }
+  if (!phoenixRefresh && now - phoenixFailedAt > PHOENIX_RETRY_MS) {
+    // Fire-and-forget: the route never awaits this. Swallow the rejection
+    // here — the error is recorded on phoenixLastError for the next caller.
+    startPhoenixRefresh().catch(() => {});
+  }
+  if (phoenixCache) return { result: phoenixCache.result, status: "scanning" };
+  if (phoenixRefresh) return { result: null, status: "scanning" };
+  return { result: null, status: "unavailable", error: phoenixLastError ?? "Phoenix hunt failed" };
+}
+
+/**
+ * Wait at most `timeoutMs` for the in-flight (or just-started) hunt to
+ * land. Returns the hunt result, a stale cached result, or null on
+ * timeout / failure. Never throws — callers answer with the scanning
+ * board when it returns null.
+ */
+export async function waitPhoenixHunt(timeoutMs: number): Promise<HuntResult | null> {
+  const cur = getPhoenixHunt();
+  if (cur.result) return cur.result;
+  if (!phoenixRefresh) return null;
+  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs));
+  try {
+    return await Promise.race([phoenixRefresh, timeout]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Back-compat: the full hunt result, awaiting the background refresh.
+ * Prefer getPhoenixHunt / waitPhoenixHunt in routes — this blocks.
+ */
 export async function huntWhalesCached(): Promise<HuntResult> {
-  if (cached && Date.now() - cached.at < CACHE_MS) return cached.result;
-  const result = await huntWhales();
-  cached = { at: Date.now(), result };
-  return result;
+  const r = await waitPhoenixHunt(30_000);
+  if (r) return r;
+  throw new Error(phoenixLastError ?? "Phoenix hunt did not complete");
 }

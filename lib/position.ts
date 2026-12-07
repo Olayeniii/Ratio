@@ -26,12 +26,14 @@ export interface PositionSnapshot {
   liquidation: number;
   leverage: number; // derived estimate — Phoenix reports entry + liquidation, not leverage
   live: boolean;
+  /** Which venue the position was read from — the Rekt Card names it. */
+  venue?: "phoenix" | "jupiter";
   /** ISO timestamp the snapshot was taken (board checkedAt). */
   snapshotAt: string;
 }
 
 export function buildPositionParams(p: PositionSnapshot): URLSearchParams {
-  return new URLSearchParams({
+  const params = new URLSearchParams({
     wallet: p.walletAddress,
     symbol: p.symbol,
     side: p.side,
@@ -41,6 +43,9 @@ export function buildPositionParams(p: PositionSnapshot): URLSearchParams {
     live: p.live ? "1" : "0",
     ts: p.snapshotAt,
   });
+  // Venue is optional — old links without it still parse (default phoenix).
+  if (p.venue) params.set("venue", p.venue);
+  return params;
 }
 
 export function parsePositionParams(params: URLSearchParams): PositionSnapshot | null {
@@ -51,11 +56,13 @@ export function parsePositionParams(params: URLSearchParams): PositionSnapshot |
   const liquidation = Number(params.get("liq") ?? NaN);
   const leverage = Number(params.get("lev") ?? NaN);
   const live = params.get("live") === "1";
+  const venueParam = params.get("venue");
+  const venue = venueParam === "jupiter" ? "jupiter" : venueParam === "phoenix" ? "phoenix" : undefined;
   const snapshotAt = params.get("ts") ?? "";
   if (!wallet || !isFinite(entry) || entry <= 0 || !isFinite(liquidation) || liquidation <= 0 || !isFinite(leverage) || leverage < 1) {
     return null;
   }
-  return { walletAddress: wallet, symbol, side, entry, liquidation, leverage, live, snapshotAt };
+  return { walletAddress: wallet, symbol, side, entry, liquidation, leverage, live, venue, snapshotAt };
 }
 
 /** "1 wallet" / "2 wallets" — the board header pluralised correctly. */

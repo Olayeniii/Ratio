@@ -9,11 +9,16 @@ import { tickChange } from "@/lib/position";
 
 /**
  * Top bar: live SOL/USD from the on-chain Pyth push feed, refreshed every 15s.
- * Shows price + age + LIVE badge only. There is NO 24h change source wired
- * (the ChatGPT reference invented "+2.41%") and NO invented wallet address —
- * the reference's "0x4F…9aD" is an Ethereum-style address, not a Solana
- * address. The only address shown is the user's own connected wallet, via
- * WalletConnectButton, truncated from their real public key.
+ * Shows price + session change + age + LIVE DATA badge only. There is NO 24h
+ * change source wired (the ChatGPT reference invented "+2.41%") and NO
+ * invented wallet address — the reference's "0x4F…9aD" is an Ethereum-style
+ * address, not a Solana address. The only address shown is the user's own
+ * connected wallet, via WalletConnectButton, truncated from their real
+ * public key.
+ *
+ * LIVE means live price DATA, never live money: the bar always carries
+ * "SOLANA DEVNET · PLAY MONEY" next to it, on every viewport — the pill
+ * wraps to its own row on phones rather than hiding.
  */
 export default function TopBar() {
   const [price, setPrice] = useState<number | null>(null);
@@ -53,10 +58,10 @@ export default function TopBar() {
   }, [load]);
 
   return (
-    <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-line bg-panel px-4 py-2.5 shadow-card">
-      <span className="flex min-w-0 items-center gap-2 font-mono text-[13px]">
+    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-panel px-3 py-2.5 shadow-card sm:px-4">
+      <span className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap font-mono text-[13px]">
         <Activity className="h-4 w-4 shrink-0 text-molten" aria-hidden />
-        <span className="text-ash">SOL/USD</span>
+        <span className="shrink-0 font-bold uppercase tracking-wider text-ash">SOL/USD</span>
         {price === null && !error && <TopBarSkeleton />}
         {price === null && error && (
           <span className="flex items-center gap-2">
@@ -71,28 +76,41 @@ export default function TopBar() {
           </span>
         )}
         {price !== null && (
-          <span key={lastTick?.toISOString() ?? "none"} className="tick-fade font-bold text-bone">
+          <span key={lastTick?.toISOString() ?? "none"} className="tick-fade shrink-0 font-bold text-bone">
             ${price.toFixed(2)}
           </span>
         )}
         {price !== null && firstPrice !== null && price !== firstPrice && (
-          <span className={price >= firstPrice ? "text-molten" : "text-lava"}>
+          <span className={`shrink-0 ${price >= firstPrice ? "text-molten" : "text-lava"}`}>
             {tickChange(firstPrice, price)!.pct >= 0 ? "+" : ""}
-            {tickChange(firstPrice, price)!.pct.toFixed(2)}% · session
+            {tickChange(firstPrice, price)!.pct.toFixed(2)}%
+            <span className="hidden min-[420px]:inline"> · session</span>
           </span>
         )}
-        {ageSecs !== null && <span className="hidden text-[11px] text-dim sm:inline">· {ageSecs}s ago · Pyth push</span>}
+        {ageSecs !== null && <span className="hidden shrink-0 text-[11px] text-dim sm:inline">· {ageSecs}s ago · Pyth push</span>}
       </span>
-      <span className="flex shrink-0 items-center gap-2">
-        <WalletConnectButton size="sm" />
-        <Badge tone="live" dot>
-          <span className="blink" aria-hidden>
-            LIVE
-          </span>
-        </Badge>
-        <span className="hidden rounded-full border border-line px-2 py-1 font-mono text-[11px] text-dim sm:inline">
-          SOLANA DEVNET · PLAY MONEY
+      {/* LIVE = live price DATA. The devnet pill beside it is what says
+          this is play money, on every viewport. */}
+      <Badge tone="live" dot title="Live price data — Solana devnet, play money only">
+        <span className="blink" aria-hidden>
+          LIVE
+        </span>{" "}
+        DATA
+      </Badge>
+      {/* DEVNET pill: its own centred row on phones — the price + LIVE
+          badge already fill the top row at 360–430px, and sharing it made
+          the pill overlap the price (builder C, 2026-12-07 20:58). On sm+
+          it sits inline next to LIVE. */}
+      <span className="flex w-full justify-center sm:w-auto">
+        <span className="rounded-full border border-eruption/60 bg-eruption/10 px-2 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-eruption">
+          Solana Devnet · Play Money
         </span>
+      </span>
+      {/* Connect wraps to its own full-width row on phones (the old single
+          row clipped the SOL price under the button at 390px). On sm+ it
+          stays on the top row, next to LIVE. */}
+      <span className="flex w-full sm:w-auto">
+        <WalletConnectButton size="sm" className="w-full justify-center sm:w-auto" />
       </span>
     </div>
   );

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { EXPLORER_TX } from "@/lib/constants";
-import { evaluateKeeper } from "@/lib/keeper";
+import { evaluateWindowKeeper } from "@/lib/keeper";
 import { getMarket, markResolved } from "@/lib/markets";
 import { getSettlementPrice } from "@/lib/pyth";
+import { windowPath } from "@/lib/pyth-history";
 import { isValidPubkey, payerClient } from "@/lib/solana";
 
 export const runtime = "nodejs";
@@ -15,11 +16,12 @@ export const dynamic = "force-dynamic";
  * tab is hidden). It:
  *  1. refuses before the deadline,
  *  2. refuses if the market has no liquidation price,
- *  3. fetches the settlement price ONLY from the on-chain Pyth push
- *     PriceUpdateV2 account (7UVim…, SOL/USD) — and refuses if it is stale
- *     (>60s) or unavailable,
- *  4. resolves REKT if the mark touched the liquidation price for the
- *     position's side, else SURVIVE, via the creator payer.
+ *  3. reads the Pyth price PATH over [createdAt, deadline] (Benchmarks 1m
+ *     candles) plus the on-chain push price (only if published before the
+ *     deadline),
+ *  4. resolves REKT if the price touched the liquidation price at any point
+ *     in the window, SURVIVE only if the full window is covered with no
+ *     touch, else refuses and retries — via the creator payer.
  *
  * Hermes is NOT used (403 with the trial key, 401 without). There is NO
  * Jupiter fallback for settlement. Never resolves on a fake/stale price.
@@ -55,19 +57,29 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const settlement = await getSettlementPrice();
-  const decision = evaluateKeeper({
+  // Window evidence: Pyth 1m path over [createdAt, deadline] + the on-chain
+  // push price (counted only if published before the deadline). The outcome
+  // is the same no matter who calls this or how long after the deadline.
+  const [path, settlement] = await Promise.all([
+    windowPath(new Date(meta.createdAt), deadline),
+    getSettlementPrice(),
+  ]);
+  const decision = evaluateWindowKeeper({
     now,
     deadline,
     liquidation: meta.liquidation,
     side: meta.side,
-    price: settlement?.price ?? null,
-    priceSource: settlement?.source ?? "pyth-push-devnet (unavailable)",
-    priceAgeSecs: settlement?.ageSecs ?? null,
+    path,
+    push: settlement
+      ? { price: settlement.price, publishTime: new Date(settlement.publishTime * 1000), source: settlement.source }
+      : null,
   });
   if (!decision.canResolve || !decision.winner) {
     return NextResponse.json({ resolved: false, reason: decision.reason, marketId }, { status: 503 });
   }
+  const winnerExtreme = path ? (meta.side === "long" ? path.low : path.high) : null;
+  const evidencePrice = winnerExtreme ?? settlement?.price ?? 0;
+  const evidenceSource = path ? path.source : (settlement?.source ?? "unknown");
 
   const pc = payerClient();
   if (!pc) {
@@ -83,8 +95,8 @@ export async function POST(req: NextRequest) {
     const result = {
       winner: decision.winner,
       txSignature: sig,
-      price: settlement!.price,
-      priceSource: settlement!.source,
+      price: evidencePrice,
+      priceSource: evidenceSource,
     };
     markResolved(marketId, result);
     return NextResponse.json({

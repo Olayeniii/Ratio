@@ -20,7 +20,7 @@ interface MarketMeta {
   side: "long" | "short";
   entry: number;
   liquidation: number;
-  leverage: number;
+  leverage?: number;
   deadline: string;
   volumeUsdc: number;
   trades: number;
@@ -30,6 +30,9 @@ interface MarketMeta {
   secondsLeft?: number;
   live?: boolean;
   liveError?: string;
+  provenRecord?: boolean;
+  claimTxSignature?: string;
+  txSignature?: string;
 }
 
 interface TradeResult {
@@ -59,6 +62,302 @@ function fmtLeft(secs: number | undefined): string {
   if (h > 0) return `${h}h ${m}m`;
   if (m > 0) return `${m}m ${s}s`;
   return `${s}s`;
+}
+
+function solscanTx(sig: string) {
+  return `https://solscan.io/tx/${sig}?cluster=devnet`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Betting Floor — market discovery (no ?marketId=)                    */
+/*                                                                     */
+/* Ratio markets ONLY: REKT vs SURVIVE on one whale's liquidation.     */
+/* No generic price markets ("SOL > $160" etc.) — that is not Ratio.   */
+/* ------------------------------------------------------------------ */
+
+function OddsBar({ yesPct }: { yesPct: number | null }) {
+  if (yesPct === null) {
+    return (
+      <p className="font-mono text-[11px] text-dim">
+        ODDS — open the market to read live prices
+      </p>
+    );
+  }
+  const noPct = 100 - yesPct;
+  return (
+    <div>
+      <div className="flex items-center justify-between font-mono text-[11px]">
+        <span className="font-bold text-lava">REKT {yesPct}%</span>
+        <span className="font-bold text-molten">SURVIVE {noPct}%</span>
+      </div>
+      <div className="mt-1 flex h-1.5 w-full overflow-hidden rounded-full" aria-hidden>
+        <div className="bg-lava" style={{ width: `${yesPct}%` }} />
+        <div className="bg-molten" style={{ width: `${noPct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function MarketRow({
+  m,
+  odds,
+  now,
+}: {
+  m: MarketMeta;
+  odds: { yesPct: number } | null;
+  now: number;
+}) {
+  const router = useRouter();
+  const open = () => router.push(`/market?marketId=${encodeURIComponent(m.marketId)}`);
+  const secsLeft = Math.max(0, Math.floor((new Date(m.deadline).getTime() - now) / 1000));
+  const status = m.resolved
+    ? m.resolved.winner === "yes"
+      ? { label: "RESOLVED · REKT WON", cls: "bg-lava/15 text-lava" }
+      : { label: "RESOLVED · SURVIVE WON", cls: "bg-molten/10 text-molten" }
+    : secsLeft <= 0
+      ? { label: "ENDED", cls: "bg-panel2 text-dim" }
+      : { label: "LIVE", cls: "bg-eruption/15 text-eruption" };
+
+  return (
+    <Card className="p-4 sm:p-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+        <button onClick={open} className="text-left">
+          <span className="text-[15px] font-extrabold leading-snug hover:underline">{m.question}</span>
+        </button>
+        <span className={`shrink-0 self-start rounded-md px-2 py-1 font-mono text-[10px] font-bold tracking-wider ${status.cls}`}>
+          {status.label}
+        </span>
+      </div>
+      <p className="mt-2 font-mono text-[11px] leading-relaxed text-dim">
+        {truncAddress(m.walletAddress)} · {m.side}
+        {m.leverage ? ` · ${m.leverage}x` : ""} · entry {fmtUsd(m.entry)} · liquidation{" "}
+        <span className="text-lava">{fmtUsd(m.liquidation)}</span>
+      </p>
+      <div className="mt-3">
+        {m.resolved ? (
+          <p className="font-mono text-[12px] text-bone">
+            Settled {fmtUsd(m.resolved.price)} {m.symbol}/USD · {m.resolved.priceSource} ·{" "}
+            <a className="underline" href={solscanTx(m.resolved.txSignature)} target="_blank" rel="noreferrer">
+              resolve tx
+            </a>
+          </p>
+        ) : (
+          <OddsBar yesPct={odds ? odds.yesPct : null} />
+        )}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 font-mono text-[11px] text-dim">
+        <span>
+          Vol {m.volumeUsdc.toFixed(1)} mUSDC · {m.trades} trades
+        </span>
+        <span>
+          {m.resolved ? (
+            <>ended {deadlineLabel(new Date(m.deadline))}</>
+          ) : (
+            <>ends {deadlineLabel(new Date(m.deadline))} · {fmtLeft(secsLeft)}</>
+          )}
+        </span>
+        <Button size="sm" variant="secondary" onClick={open}>
+          Open market →
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+function MarketsList() {
+  const router = useRouter();
+  const [markets, setMarkets] = useState<MarketMeta[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [odds, setOdds] = useState<Record<string, { yesPct: number }>>({});
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/markets");
+        const j = await res.json();
+        if (!res.ok) throw new Error(j.error ?? `markets ${res.status}`);
+        if (alive) setMarkets(j.markets as MarketMeta[]);
+      } catch (e) {
+        if (alive) setLoadError(e instanceof Error ? e.message : String(e));
+      }
+    };
+    load();
+    const t = setInterval(() => {
+      if (!document.hidden) load();
+      setNow(Date.now());
+    }, 15000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+
+  // Best-effort live odds for open markets (one on-chain read each).
+  // A failed read leaves the row at "open the market to read live prices".
+  useEffect(() => {
+    if (!markets) return;
+    const open = markets.filter((m) => !m.resolved && !m.provenRecord);
+    if (open.length === 0) return;
+    let alive = true;
+    void Promise.all(
+      open.map(async (m) => {
+        try {
+          const res = await fetch(`/api/market/${encodeURIComponent(m.marketId)}`);
+          if (!res.ok) return;
+          const j = await res.json();
+          if (alive && typeof j.yesPrice === "number") {
+            setOdds((o) => ({ ...o, [m.marketId]: { yesPct: Math.round(j.yesPrice * 100) } }));
+          }
+        } catch {
+          /* odds stay unavailable — the row says so */
+        }
+      }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [markets]);
+
+  const live = markets?.filter((m) => !m.provenRecord) ?? [];
+  const proven = markets?.filter((m) => m.provenRecord) ?? [];
+
+  return (
+    <main className="mx-auto w-full max-w-[880px] pt-6">
+      <header>
+        <p className="font-mono text-[11px] uppercase tracking-wider text-dim">
+          Pressure Terminal · Betting Floor
+        </p>
+        <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
+          <h1 className="text-[26px] font-extrabold leading-tight tracking-tight">Betting Floor</h1>
+          <span className="rounded-md border border-line bg-panel px-2 py-1 font-mono text-[10px] font-bold tracking-wider text-molten">
+            SOLANA DEVNET · PLAY MONEY
+          </span>
+        </div>
+        <p className="mt-2 max-w-[640px] font-mono text-[12px] leading-relaxed text-dim">
+          One whale, one liquidation price. REKT if SOL hits it before the deadline, otherwise
+          SURVIVE. Settled by Pyth SOL/USD.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" onClick={() => router.push("/stats")}>
+            Stats →
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => router.push("/")}>
+            Hunt a whale →
+          </Button>
+        </div>
+      </header>
+
+      {loadError && !markets ? (
+        <Card className="mt-6 p-5" role="alert">
+          <p className="text-[15px] font-bold text-lava">Couldn&apos;t load markets.</p>
+          <p className="mt-1 font-mono text-[12px] leading-relaxed text-dim">{loadError}</p>
+          <div className="mt-4">
+            <Button size="md" onClick={() => window.location.reload()}>
+              Retry
+            </Button>
+          </div>
+        </Card>
+      ) : !markets ? (
+        <MarketSkeleton />
+      ) : (
+        <>
+          <section aria-label="Live markets" className="mt-6">
+            <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-dim">
+              Live markets · {live.length}
+            </p>
+            {live.length === 0 ? (
+              <Card className="mt-3 p-5" role="status">
+                <p className="text-[15px] font-bold">No live markets.</p>
+                <p className="mt-1 font-mono text-[12px] leading-relaxed text-dim">
+                  No whale market is open right now. Hunt a whale to open the first market.
+                </p>
+                <div className="mt-4">
+                  <Button size="md" onClick={() => router.push("/")}>
+                    <IconHunt className="h-4 w-4" />
+                    Hunt a whale
+                  </Button>
+                </div>
+              </Card>
+            ) : (
+              <div className="mt-3 space-y-3">
+                {live.map((m) => (
+                  <MarketRow key={m.marketId} m={m} odds={odds[m.marketId] ?? null} now={now} />
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section aria-label="Proven record" className="mt-8">
+            <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-dim">
+              Proven record · not a live market
+            </p>
+            {proven.length === 0 ? (
+              <p className="mt-3 font-mono text-[12px] text-dim">
+                The verified 2026-12-07 cycle record is unavailable right now.
+              </p>
+            ) : (
+              <div className="mt-3 space-y-3">
+                {proven.map((m) => (
+                  <Card key={m.marketId} className="p-4 sm:p-5">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+                      <button
+                        onClick={() => router.push(`/market?marketId=${encodeURIComponent(m.marketId)}`)}
+                        className="text-left"
+                      >
+                        <span className="text-[15px] font-extrabold leading-snug hover:underline">
+                          {m.question}
+                        </span>
+                      </button>
+                      <span className="shrink-0 self-start rounded-md bg-molten/10 px-2 py-1 font-mono text-[10px] font-bold tracking-wider text-molten">
+                        RESOLVED · SURVIVE WON
+                      </span>
+                    </div>
+                    <p className="mt-2 font-mono text-[11px] leading-relaxed text-dim">
+                      {truncAddress(m.walletAddress)} · {m.side} · entry {fmtUsd(m.entry)} ·
+                      liquidation <span className="text-lava">{fmtUsd(m.liquidation)}</span> · 7 Dec
+                      2026, 18:15–18:26 UTC
+                    </p>
+                    <p className="mt-2 font-mono text-[12px] leading-relaxed text-bone">
+                      Settled {fmtUsd(m.resolved?.price ?? 0)} SOL/USD · {m.resolved?.priceSource} ·
+                      Vol {m.volumeUsdc.toFixed(1)} mUSDC · {m.trades} trades · 8 on-chain signatures.
+                    </p>
+                    <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
+                      137% from liquidation — a mechanics proof, not a close call.
+                    </p>
+                    <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px]">
+                      <a
+                        className="text-bone underline"
+                        href={`/market?marketId=${encodeURIComponent(m.marketId)}`}
+                      >
+                        Market page
+                      </a>
+                      {m.txSignature && (
+                        <a className="text-bone underline" href={solscanTx(m.txSignature)} target="_blank" rel="noreferrer">
+                          create tx
+                        </a>
+                      )}
+                      {m.resolved && (
+                        <a className="text-bone underline" href={solscanTx(m.resolved.txSignature)} target="_blank" rel="noreferrer">
+                          resolve tx
+                        </a>
+                      )}
+                      {m.claimTxSignature && (
+                        <a className="text-bone underline" href={solscanTx(m.claimTxSignature)} target="_blank" rel="noreferrer">
+                          claim tx
+                        </a>
+                      )}
+                    </p>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+    </main>
+  );
 }
 
 export default function MarketPage() {
@@ -319,44 +618,24 @@ function MarketInner() {
   };
 
   if (!marketId) {
-    return (
-      <main className="mx-auto w-full max-w-[720px] pt-6">
-        <Card className="p-5" role="status">
-          <p className="flex items-center gap-2 text-[15px] font-bold">
-            <IconHunt className="h-5 w-5 text-eruption" />
-            No market selected.
-          </p>
-          <p className="mt-1 font-mono text-[12px] leading-relaxed text-dim">
-            Markets are created from a Rekt Card — hunt a whale first, open its card, then deploy the market.
-          </p>
-          <div className="mt-4">
-            <Button size="md" onClick={() => router.push("/")}>
-              Hunt a whale
-            </Button>
-          </div>
-        </Card>
-      </main>
-    );
+    return <MarketsList />;
   }
 
   if (metaError && !meta) {
     return (
       <main className="mx-auto w-full max-w-[720px] pt-6">
         <Card className="p-5" role="alert">
-          <p className="flex items-center gap-2 text-[15px] font-bold text-ember">
+          <p className="flex items-center gap-2 text-[15px] font-bold text-lava">
             <IconLiquidation className="h-5 w-5" />
             Market not found.
           </p>
           <p className="mt-1 font-mono text-[12px] leading-relaxed text-dim">{metaError}</p>
-          <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
-            The market may not exist yet, or the on-chain read failed. Retrying re-reads the market from the chain.
-          </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button size="md" onClick={() => void retryLoad()} loading={retrying}>
               {retrying ? "Retrying…" : "Retry"}
             </Button>
-            <Button size="md" variant="secondary" onClick={() => router.push("/")}>
-              Back to Hunter
+            <Button size="md" variant="secondary" onClick={() => router.push("/market")}>
+              Back to Betting Floor
             </Button>
           </div>
         </Card>
@@ -375,13 +654,14 @@ function MarketInner() {
 
   return (
     <main className="mx-auto w-full max-w-[720px] pt-6">
-      <button onClick={() => router.push("/")} className="font-mono text-[12px] text-dim hover:text-bone">
-        ← Hunter
+      <button onClick={() => router.push("/market")} className="font-mono text-[12px] text-dim hover:text-bone">
+        ← Betting Floor
       </button>
 
       <header className="mt-3">
         <p className="font-mono text-[11px] uppercase tracking-wider text-dim">
-          Betting floor · {meta?.symbol ?? "SOL"}/USD · {meta ? `${meta.leverage}x ${meta.side}` : "…"}
+          Betting floor · {meta?.symbol ?? "SOL"}/USD ·{" "}
+          {meta ? `${meta.leverage ? `${meta.leverage}x ` : ""}${meta.side}` : "…"}
         </p>
         <h1 className="mt-2 text-[24px] font-extrabold leading-tight tracking-tight">
           Will {meta ? truncAddress(meta.walletAddress, 6, 6) : "…"} get liquidated by{" "}
@@ -390,7 +670,7 @@ function MarketInner() {
         {meta && (
           <p className="mt-2 font-mono text-[11px] leading-relaxed text-dim">
             {truncAddress(meta.walletAddress)} · entry {fmtUsd(meta.entry)} · liquidation{" "}
-            <span className="text-ember">{fmtUsd(meta.liquidation)}</span> · ends in {fmtLeft(meta.secondsLeft)}
+            <span className="text-lava">{fmtUsd(meta.liquidation)}</span> · ends in {fmtLeft(meta.secondsLeft)}
             {mark !== null && dist !== null && (
               <> · mark {fmtUsd(mark)} · {dist.toFixed(1)}% to liq</>
             )}
@@ -404,8 +684,7 @@ function MarketInner() {
           REKT if SOL hits the whale&apos;s liquidation price before the deadline, otherwise SURVIVE.
         </p>
         <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
-          If the whale closes early, the price rule still decides: if SOL hit the liquidation price
-          before the deadline, REKT — even if the whale closed early. If it never hit, SURVIVE.
+          Whale closing early changes nothing — the price rule decides.
         </p>
       </Card>
 
@@ -414,9 +693,9 @@ function MarketInner() {
         <button
           onClick={() => setTradeSide("yes")}
           aria-pressed={tradeSide === "yes"}
-          className={`rounded-2xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60 ${tradeSide === "yes" ? "border-blood bg-blood/15 shadow-card" : "border-line bg-panel shadow-card hover:bg-panel2"}`}
+          className={`rounded-2xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-eruption/60 ${tradeSide === "yes" ? "border-lava bg-lava/15 shadow-card" : "border-line bg-panel shadow-card hover:bg-panel2"}`}
         >
-          <span className="flex items-center gap-1.5 text-[13px] font-extrabold tracking-wide text-ember">
+          <span className="flex items-center gap-1.5 text-[13px] font-extrabold tracking-wide text-lava">
             <IconLiquidation className="h-4 w-4" /> REKT
           </span>
           <span className="mt-1 block font-mono text-[26px] font-bold leading-none text-bone">{yesPct}%</span>
@@ -425,9 +704,9 @@ function MarketInner() {
         <button
           onClick={() => setTradeSide("no")}
           aria-pressed={tradeSide === "no"}
-          className={`rounded-2xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60 ${tradeSide === "no" ? "border-gold bg-gold/10 shadow-card" : "border-line bg-panel shadow-card hover:bg-panel2"}`}
+          className={`rounded-2xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-eruption/60 ${tradeSide === "no" ? "border-molten bg-molten/10 shadow-card" : "border-line bg-panel shadow-card hover:bg-panel2"}`}
         >
-          <span className="flex items-center gap-1.5 text-[13px] font-extrabold tracking-wide text-gold">
+          <span className="flex items-center gap-1.5 text-[13px] font-extrabold tracking-wide text-molten">
             <IconSurvive className="h-4 w-4" /> SURVIVE
           </span>
           <span className="mt-1 block font-mono text-[26px] font-bold leading-none text-bone">{noPct}%</span>
@@ -451,8 +730,7 @@ function MarketInner() {
         {!connected || !publicKey ? (
           <>
             <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
-              Winnings land in your wallet, not a burner. Connect Phantom or Solflare — your wallet signs
-              every trade, Ratio never sees your keys.
+              Your wallet signs every trade — Ratio never sees your keys.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <WalletConnectButton />
@@ -476,13 +754,10 @@ function MarketInner() {
                 {walletTrading ? "Waiting for your wallet…" : `Bet ${tradeSide === "yes" ? "REKT" : "SURVIVE"} · 5 mUSDC with your wallet`}
               </Button>
             </div>
-            <p className="mt-2 font-mono text-[11px] leading-relaxed text-dim">
-              The server only prepares the transaction — your wallet approves it in Phantom/Solflare.
-            </p>
           </>
         )}
         {walletError && (
-          <p role="alert" className="mt-3 rounded-xl border border-blood/50 p-3 font-mono text-[12px] leading-relaxed text-ember">
+          <p role="alert" className="mt-3 rounded-xl border border-lava/50 p-3 font-mono text-[12px] leading-relaxed text-lava">
             Wallet trade failed: {walletError}
           </p>
         )}
@@ -491,13 +766,11 @@ function MarketInner() {
       {/* Judge Demo Mode */}
       <Card aria-label="Judge demo mode" className="mt-5 p-4 sm:p-5">
         <p className="flex items-center gap-2 text-[12px] font-bold uppercase tracking-wider">
-          <IconBurner className="h-4 w-4 text-ember" />
+          <IconBurner className="h-4 w-4 text-lava" />
           Judge Demo Mode
         </p>
         <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
-          1-click bet: a fresh burner wallet is generated, auto-funded on devnet, and trades
-          5 mUSDC on <span className={tradeSide === "yes" ? "text-ember" : "text-gold"}>{tradeSide === "yes" ? "REKT" : "SURVIVE"}</span>.
-          No wallet install, no popups.
+          1-click bet · 5 mUSDC · no wallet install, no popups.
         </p>
         <div className="mt-3 flex gap-2">
           <Button
@@ -526,7 +799,7 @@ function MarketInner() {
           </Button>
         </div>
         {tradeError && (
-          <p role="alert" className="mt-3 rounded-xl border border-blood/50 p-3 font-mono text-[12px] leading-relaxed text-ember">
+          <p role="alert" className="mt-3 rounded-xl border border-lava/50 p-3 font-mono text-[12px] leading-relaxed text-lava">
             Trade failed: {tradeError}
           </p>
         )}
@@ -534,7 +807,7 @@ function MarketInner() {
           <ul className="mt-3 space-y-1 font-mono text-[11px] text-ash">
             {tractionLog.map((l, i) => (
               <li key={i} className="flex items-center gap-1.5">
-                <Check className="h-3.5 w-3.5 text-gold" aria-hidden /> {l}
+                <Check className="h-3.5 w-3.5 text-molten" aria-hidden /> {l}
               </li>
             ))}
           </ul>
@@ -564,7 +837,7 @@ function MarketInner() {
       {/* Keeper */}
       <Card aria-label="Auto-resolve keeper" className="mt-4 p-4 sm:p-5">
         <p className="flex items-center gap-2 text-[12px] font-bold uppercase tracking-wider">
-          <IconKeeper className="h-4 w-4 text-gold" />
+          <IconKeeper className="h-4 w-4 text-molten" />
           Auto-resolve · Pyth Keeper
         </p>
         {countdown !== null && (
@@ -574,8 +847,7 @@ function MarketInner() {
         )}
         {countdown === null && !keeper && !resolved && (
           <p className="mt-2 font-mono text-[12px] leading-relaxed text-dim">
-            No manual resolve button exists. After your first trade the keeper starts polling the
-            on-chain Pyth push price and resolves REKT/SURVIVE automatically after the deadline.
+            No manual resolve — the keeper polls Pyth and resolves automatically.
           </p>
         )}
         {keeper && !resolved && (
@@ -586,7 +858,7 @@ function MarketInner() {
         )}
         {resolved && (
           <div className="mt-2">
-            <p className={`text-[18px] font-extrabold ${resolved.winner === "yes" ? "text-ember" : "text-gold"}`}>
+            <p className={`text-[18px] font-extrabold ${resolved.winner === "yes" ? "text-lava" : "text-molten"}`}>
               {resolved.winner === "yes" ? "RESOLVED — REKT" : "RESOLVED — SURVIVE"}
             </p>
             <p className="mt-1 font-mono text-[12px] leading-relaxed text-dim">
@@ -613,7 +885,7 @@ function MarketInner() {
             )}
             {lastTrade && lastTrade.source === "burner" && claim !== null && claim > 0 && (
               <p className="mt-2 font-mono text-[12px] text-dim">
-                Burner winnings sit in the throwaway burner wallet — claim is wired for connected wallets only.
+                Burner winnings stay in the burner wallet.
               </p>
             )}
             {claimTx && (
@@ -625,7 +897,7 @@ function MarketInner() {
               </p>
             )}
             {claimError && (
-              <p role="alert" className="mt-2 rounded-xl border border-blood/50 p-3 font-mono text-[12px] leading-relaxed text-ember">
+              <p role="alert" className="mt-2 rounded-xl border border-lava/50 p-3 font-mono text-[12px] leading-relaxed text-lava">
                 Claim failed: {claimError}
               </p>
             )}

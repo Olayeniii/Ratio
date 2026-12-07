@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import Sidebar from "@/components/Sidebar";
 import TopBar from "@/components/TopBar";
+import MobileNav from "@/components/MobileNav";
 import DataStateFooter from "@/components/DataStateFooter";
 import RatioWalletProvider from "@/components/WalletProvider";
 
@@ -40,12 +41,13 @@ export const metadata: Metadata = {
 };
 
 /**
- * Perp terminal shell (ChatGPT UI reference structure, palette dialled back):
- * left sidebar + top bar with the live SOL price. Most surfaces stay dark
- * and quiet — Volcanic red/gold is the signal (danger, live, primary CTA),
- * not the decoration. The drama lives in the Hunter hero only: big type,
- * the Pressure Mark, and a subtle ember glow — NO whale-tail graphic, no
- * whale silhouette or image anywhere (Esta 2026-12-07 16:31).
+ * Pressure Terminal shell (ChatGPT UI reference structure, approved by
+ * Esta 2026-12-07 20:27 — complete redesign): left sidebar + top bar
+ * with the live SOL price, one content column. Most surfaces stay dark
+ * and quiet — Magma/Amber is the signal (danger, live, primary CTA),
+ * not the decoration. Flat colours only, monospaced data, warm
+ * off-white type. NO whale-tail graphic, no whale silhouette or image
+ * anywhere (Esta 2026-12-07 16:31), no background photo.
  */
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -56,11 +58,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Sidebar />
             <div className="min-w-0 flex-1">
               <div className="h-0.5 w-full bg-eruption" aria-hidden />
-              <div className="mx-auto w-full max-w-[1120px] px-4 pb-6 md:px-6">
+              {/* pb-24 below md: the fixed MobileNav tab bar is ~64px + safe
+                  area — the footer must clear it. Desktop keeps pb-6. */}
+              <div className="mx-auto w-full max-w-[1120px] px-4 pb-24 md:px-6 md:pb-6">
                 <TopBar />
                 {children}
                 <DataStateFooter />
               </div>
+              <MobileNav />
             </div>
           </div>
         </RatioWalletProvider>

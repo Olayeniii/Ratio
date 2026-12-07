@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { pushPrice } from "@/lib/pyth";
-import { huntWhalesCached, orderBoardWhales } from "@/lib/phoenix";
+import { getPhoenixHunt, orderBoardWhales, waitPhoenixHunt } from "@/lib/phoenix";
 import { getJupiterHunt, type JupiterHuntResult } from "@/lib/jupiter";
 import { buildRealBoard, buildWhaleBoard } from "@/lib/whales";
 
@@ -32,14 +32,43 @@ export const dynamic = "force-dynamic";
  * route — the board reports `jupiterStatus: "scanning"` until the first
  * refresh lands, and the pages re-fetch once after 45s in that state.
  *
+ * PHOENIX HUNT IS SWR TOO (fixed 2026-12-07, live 60s timeout): the
+ * cold-cache Phoenix hunt takes ~8s on a keyed RPC (27s on the public
+ * fallback), and Vercel instances start cold — awaiting it in the route
+ * killed the route at the platform limit with an empty body, so the board
+ * sat on skeletons forever. The route now waits at most PHOENIX_WAIT_MS
+ * for the hunt, then answers with what it has: real rows when the hunt
+ * landed, the scanning board (demo rows, jupiterStatus "scanning") while
+ * it is still running. The hunt keeps running in the background and the
+ * pages re-fetch after 45s, so the real board fills in on the next fetch.
+ *
  * DEMO fallback ONLY if BOTH venues find zero qualifying whales or the
  * hunt errors: fixed demo wallets priced off a live mark (Phoenix mark,
  * then Pyth push, then Jupiter display-only), every card labelled DEMO.
  * Never present a mocked position as a real live position.
  */
+/** Max time the route waits for a cold Phoenix hunt before answering with the scanning board. */
+const PHOENIX_WAIT_MS = 9_000;
+
 export async function GET() {
   try {
-    const hunt = await huntWhalesCached();
+    // Never block on a cold hunt (see header): wait briefly for the
+    // Phoenix hunt, then answer with what we have. The hunt keeps running
+    // in the background and the pages re-fetch after 45s while
+    // jupiterStatus is "scanning", so the real board fills in.
+    const hunt = await waitPhoenixHunt(PHOENIX_WAIT_MS);
+    if (!hunt) {
+      const state = getPhoenixHunt();
+      return NextResponse.json({
+        ...(await demoBoard()),
+        jupiterStatus: "scanning",
+        huntStatus: "scanning",
+        huntNote:
+          state.status === "unavailable"
+            ? `Live Phoenix hunt failed (${state.error ?? "unknown"}). Showing DEMO board — retrying in the background.`
+            : "Live Phoenix hunt still running — the real board fills in on the next fetch.",
+      });
+    }
     const jupiter = getJupiterHunt(hunt.marks);
     const merged = orderBoardWhales([...hunt.whales, ...jupiter.whales]);
     if (merged.length > 0) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
@@ -22,13 +22,26 @@ export default function TopWhalesPage() {
   const loadBoard = useCallback(async () => {
     setBoardError(null);
     try {
-      const res = await fetch("/api/whales");
+      const res = await fetch("/api/whales", { signal: AbortSignal.timeout(25_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const j: Board = await res.json();
       setBoard(j);
     } catch {
-      setBoardError("Whale board unavailable right now.");
+      // Keep showing the last board if we have one; only error when empty.
+      setBoardError("Whale board unavailable right now — retrying.");
+      setTimeout(() => void loadBoardRef.current?.(), 15_000);
     }
   }, []);
+  const loadBoardRef = useRef(loadBoard);
+  loadBoardRef.current = loadBoard;
+
+  // Cold start: the API answers with DEMO + huntStatus "scanning" while the
+  // live Phoenix hunt runs — poll every 15s until it lands.
+  useEffect(() => {
+    if (board?.huntStatus !== "scanning") return;
+    const t = setTimeout(() => void loadBoard(), 15_000);
+    return () => clearTimeout(t);
+  }, [board, loadBoard]);
 
   useEffect(() => {
     void loadBoard();
@@ -55,6 +68,7 @@ export default function TopWhalesPage() {
         liquidation: w.liquidation,
         leverage: w.leverage,
         live: !w.demo,
+        venue: w.venue,
         snapshotAt: board?.checkedAt ?? new Date().toISOString(),
       }).toString()}`,
     );
@@ -67,13 +81,15 @@ export default function TopWhalesPage() {
         Back to Hunter
       </Link>
       <header className="mt-3">
-        <h1 className="text-[40px] font-extrabold leading-none tracking-tight">
+        <p className="font-mono text-[11px] uppercase tracking-wider text-dim">
+          Live intelligence · Phoenix + Jupiter Perps
+        </p>
+        <h1 className="mt-2 text-[40px] font-extrabold leading-none tracking-tight">
           <span className="text-bone">Top</span>{" "}
           <span className="text-eruption">Whales.</span>
         </h1>
         <p className="mt-2 max-w-[560px] text-[14px] leading-relaxed text-ash">
-          The biggest leveraged perp positions closest to liquidation, ranked live from Phoenix and Jupiter Perps — SOL, BTC and ETH.
-          SOL rows open a Rekt Card: the market settles on SOL. Tap one to open its Rekt Card.
+          Ranked closest to liquidation. SOL rows open a Rekt Card.
         </p>
       </header>
       <TopWhalesBoard board={board} boardError={boardError} mark={mark} onRetry={() => void loadBoard()} onHuntWhale={huntWhale} />

@@ -132,3 +132,20 @@ export function IconTraction(props: IconProps) {
     </Base>
   );
 }
+
+/** Collapse chevron — sidebar toggle, points toward the rail's edge. */
+export function IconChevronLeft(props: IconProps) {
+  return (
+    <Base {...props} label="Collapse sidebar">
+      <path d="M14.5 5.5 8.5 12l6 6.5" />
+    </Base>
+  );
+}
+
+export function IconChevronRight(props: IconProps) {
+  return (
+    <Base {...props} label="Expand sidebar">
+      <path d="M9.5 5.5 15.5 12l-6 6.5" />
+    </Base>
+  );
+}

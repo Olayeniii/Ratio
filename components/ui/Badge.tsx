@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 
 /**
- * Badge — pill (rounded-full) status labels. Colour is never the sole
- * indicator: every badge carries text (LIVE / DEMO / SHORT / 6.7x) and,
- * where it matters, an icon or a dot beside it.
+ * Badge — small rectangular status labels (Pressure Terminal: square
+ * corners, mono uppercase). Colour is never the sole indicator: every
+ * badge carries text (LIVE / DEMO / SHORT / 6.7x) and, where it matters,
+ * an icon or a dot beside it.
  */
 type Tone = "live" | "demo" | "danger" | "gold" | "neutral";
 
@@ -18,17 +19,20 @@ const tones: Record<Tone, string> = {
 export default function Badge({
   tone = "neutral",
   dot = false,
+  title,
   children,
   className = "",
 }: {
   tone?: Tone;
   dot?: boolean;
+  title?: string;
   children: ReactNode;
   className?: string;
 }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider ${tones[tone]} ${className}`}
+      title={title}
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider ${tones[tone]} ${className}`}
     >
       {dot && <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />}
       {children}
