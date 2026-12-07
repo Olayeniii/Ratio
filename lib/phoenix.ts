@@ -497,8 +497,30 @@ export async function huntWhales(opts?: {
   // cannot tell a bad key from a rate-limit/abuse response). The body is
   // Helius's answer; it never contains our key, but any api-key-looking
   // substring is stripped anyway.
+  // Plus a URL-structure check (Helius AI 2026-12-07): the key fingerprint
+  // cannot catch a malformed URL — a trailing space/newline in the env var
+  // or a broken ?api-key= still hashes fine but 401s. So log the URL's
+  // SHAPE (never the key value): total length, leading/trailing
+  // whitespace (escaped), query-param name, and the raw api-key value's
+  // length + whether it contains whitespace. The key itself is read from
+  // the RAW string (new URL() trims whitespace, which would hide it).
   let rawProbe: string | undefined;
   if (txThrew > 0) {
+    const urlCheck = (() => {
+      const u = MAINNET_RPC_URL;
+      const esc = (s: string) => s.replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t").replace(/ /g, "·");
+      const lead = u.match(/^\s+/)?.[0] ?? "";
+      const trail = u.match(/\s+$/)?.[0] ?? "";
+      const m = u.match(/[?&]api-key=([^&]*)/);
+      const rawKey = m ? m[1] : "";
+      let queryKey = "(none)";
+      try {
+        queryKey = [...new URL(u).searchParams.keys()].join(",") || "(none)";
+      } catch {
+        queryKey = "(unparseable)";
+      }
+      return `url len ${u.length}, leadWs ${lead ? esc(lead) : "none"}, trailWs ${trail ? esc(trail) : "none"}, query ${queryKey}, keyLen ${rawKey.length}, keyWs ${/\s/.test(rawKey)}`;
+    })();
     try {
       const res = await fetch(MAINNET_RPC_URL, {
         method: "POST",
@@ -507,9 +529,9 @@ export async function huntWhales(opts?: {
         signal: AbortSignal.timeout(10_000),
       });
       const body = (await res.text()).replace(/api-key=[^&\s"']+/gi, "api-key=[redacted]").slice(0, 200);
-      rawProbe = `HTTP ${res.status} ${body}`;
+      rawProbe = `HTTP ${res.status} ${body} | ${urlCheck}`;
     } catch (e) {
-      rawProbe = `probe failed: ${sanitizeError(e)}`;
+      rawProbe = `probe failed: ${sanitizeError(e)} | ${urlCheck}`;
     }
   }
   return {
