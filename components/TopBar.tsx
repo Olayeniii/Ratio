@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useWallet } from "@solana/wallet-adapter-react";
 import { Activity } from "lucide-react";
 import Badge from "@/components/ui/Badge";
 import WalletConnectButton from "@/components/WalletConnectButton";
@@ -19,9 +20,12 @@ import { tickChange } from "@/lib/position";
  * LIVE means live price DATA, never live money: the bar always carries
  * a devnet play-money pill next to it, on every viewport. On phones the
  * pill shortens to "Devnet · Play Money" and Connect shortens to "Connect"
- * so the two share one row instead of stacking.
+ * so the two share one row instead of stacking. When a wallet is
+ * connected, it moves up to row 1, right of LIVE (address + × to
+ * disconnect on phones), and Connect leaves row 2.
  */
 export default function TopBar() {
+  const { connected } = useWallet();
   const [price, setPrice] = useState<number | null>(null);
   const [ageSecs, setAgeSecs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +63,7 @@ export default function TopBar() {
   }, [load]);
 
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-panel px-3 py-2.5 shadow-card sm:px-4">
+    <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border border-line bg-panel px-3 py-2.5 shadow-card sm:gap-x-3 sm:px-4">
       {/* Logo at the top left of the bar on phones only — the sidebar is
           hidden below sm, so the bar is the only chrome. Symbol only (the
           full lockup + price + LIVE do not fit one 390px row); the sidebar
@@ -97,18 +101,27 @@ export default function TopBar() {
         )}
         {ageSecs !== null && <span className="hidden shrink-0 text-[11px] text-dim sm:inline">· {ageSecs}s ago · Pyth push</span>}
       </span>
-      {/* LIVE = live price DATA. The devnet pill beside it is what says
-          this is play money, on every viewport. */}
+      {/* LIVE = live price DATA. "DATA" hides below 420px so the connected
+          wallet fits on row 1 next to it on phones. */}
       <Badge tone="live" dot title="Live price data — Solana devnet, play money only">
         <span className="blink" aria-hidden>
           LIVE
-        </span>{" "}
-        DATA
+        </span>
+        <span className="hidden min-[420px]:inline"> DATA</span>
       </Badge>
+      {/* Connected wallet lives on row 1, right of LIVE (Esta 2026-12-07
+          22:33) — address + a compact × to disconnect on phones, full
+          Disconnect text on sm+. When disconnected, nothing renders here;
+          the Connect button stays on row 2 next to the devnet pill. */}
+      {connected && (
+        <span className="flex w-auto shrink-0">
+          <WalletConnectButton size="sm" className="w-auto" />
+        </span>
+      )}
       {/* Line break on phones only: the devnet pill + Connect always start
-          row 2 on mobile (logo + price + LIVE own row 1), so the row can
-          never overflow under the LIVE badge. Hidden on sm+, where the bar
-          is a single row. */}
+          row 2 on mobile (logo + price + LIVE + wallet own row 1), so the
+          row can never overflow under the LIVE badge. Hidden on sm+, where
+          the bar is a single row. */}
       <div className="basis-full sm:hidden" aria-hidden />
       {/* DEVNET pill: inline, sized to content, on the SAME row as Connect
           on phones — shortened to "Devnet · Play Money" below sm so the
@@ -120,14 +133,17 @@ export default function TopBar() {
           <span className="hidden sm:inline">Solana Devnet · Play Money</span>
         </span>
       </span>
-      {/* Connect: compact, sized to content, next to the devnet pill — never
-          a full-width row on phones (the old full-width button stacked the
-          bar into three tall rows). On sm+ it stays on the top row. The
-          extra ml-2 keeps it a touch further from the pill than the
-          container gap alone. */}
-      <span className="ml-2 flex w-auto">
-        <WalletConnectButton size="sm" className="w-auto" />
-      </span>
+      {/* Connect (disconnected only): compact, sized to content, next to the
+          devnet pill — never a full-width row on phones (the old full-width
+          button stacked the bar into three tall rows). On sm+ it stays on
+          the top row. The extra ml-2 keeps it a touch further from the pill
+          than the container gap alone. When connected, this renders nothing;
+          the wallet sits on row 1 instead. */}
+      {!connected && (
+        <span className="ml-2 flex w-auto">
+          <WalletConnectButton size="sm" className="w-auto" />
+        </span>
+      )}
     </div>
   );
 }

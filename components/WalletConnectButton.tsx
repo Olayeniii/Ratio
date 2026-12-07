@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { Wallet } from "lucide-react";
+import { Wallet, X } from "lucide-react";
 import Button from "@/components/ui/Button";
 import WalletConnectModal from "@/components/WalletConnectModal";
 import { truncAddress } from "@/lib/liquidation";
@@ -35,7 +35,16 @@ export default function WalletConnectButton({ size = "md", className = "" }: { s
         <button
           type="button"
           onClick={() => void disconnect()}
-          className="rounded-md px-2 py-1.5 font-mono text-[12px] text-dim hover:bg-panel2 hover:text-bone focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60"
+          aria-label="Disconnect wallet"
+          title="Disconnect"
+          className="rounded-md p-1.5 text-dim hover:bg-panel2 hover:text-bone focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60 sm:hidden"
+        >
+          <X className="h-4 w-4" aria-hidden />
+        </button>
+        <button
+          type="button"
+          onClick={() => void disconnect()}
+          className="hidden rounded-md px-2 py-1.5 font-mono text-[12px] text-dim hover:bg-panel2 hover:text-bone focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60 sm:block"
         >
           Disconnect
         </button>

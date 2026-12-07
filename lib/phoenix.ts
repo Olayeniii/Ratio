@@ -282,6 +282,14 @@ export interface HuntResult {
    * live board shows "0 traders", these say whether every lookup failed
    * (threw) or the venue genuinely had no resolvable traders (null). */
   txLookups: { attempted: number; threw: number; null: number };
+  /** Hostname of the RPC the hunt actually hit (no key, ever) — tells a
+      live zero apart: mainnet.helius-rpc.com vs the public fallback
+      api.mainnet-beta.solana.com when MAINNET_RPC_URL is unset. */
+  rpcHost: string;
+  /** First lookup error, URLs stripped (the RPC URL carries the api key)
+      and truncated — names a 401 / 403 / 429 / timeout instead of just
+      counting "threw". */
+  txFirstError?: string;
   perSymbol: Record<string, { fills: number; traders: number; positions: number }>;
   error?: string;
 }
@@ -383,8 +391,15 @@ export async function huntWhales(opts?: {
   // so without these "0 traders" is indistinguishable from an empty venue.
   // `threw` = withRetry gave up (RPC error / rate limit); `null` = the
   // lookup answered but yielded no authority (tx null or unparseable).
+  // The first error is kept (sanitized) so a live zero names its cause.
   let txThrew = 0;
   let txNull = 0;
+  let txFirstError: string | undefined;
+  const sanitizeError = (e: unknown): string => {
+    const msg = e instanceof Error ? e.message : String(e);
+    // The RPC URL carries the api key — never let a URL into the note.
+    return msg.replace(/https?:\/\/\S+/g, "[url]").slice(0, 120);
+  };
   const authorities = await mapWithConcurrency(prioritized, txConcurrency, async ({ sig }) => {
     let tx: unknown;
     let threw = false;
@@ -393,9 +408,10 @@ export async function huntWhales(opts?: {
         () => mainnet.getTransaction(sig, { maxSupportedTransactionVersion: 0 }),
         `getTx ${sig.slice(0, 8)}`,
       );
-    } catch {
+    } catch (e) {
       threw = true;
       tx = null;
+      if (!txFirstError) txFirstError = sanitizeError(e);
     }
     await new Promise((r) => setTimeout(r, txPauseMs));
     if (threw) {
@@ -469,6 +485,14 @@ export async function huntWhales(opts?: {
     scannedTraders: traders.length,
     skippedNoLiq,
     txLookups: { attempted: prioritized.length, threw: txThrew, null: txNull },
+    rpcHost: (() => {
+      try {
+        return new URL(MAINNET_RPC_URL).hostname;
+      } catch {
+        return "invalid-url";
+      }
+    })(),
+    txFirstError,
     perSymbol,
   };
 }

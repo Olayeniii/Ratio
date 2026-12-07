@@ -6,12 +6,20 @@ import { PhantomWalletAdapter, SolflareWalletAdapter } from "@solana/wallet-adap
 import { RPC_URL } from "@/lib/constants";
 
 /**
- * Solana wallet-adapter provider — DEVNET ONLY, Phantom + Solflare.
+ * Solana wallet-adapter provider — DEVNET ONLY.
  *
- * Esta picked this 2026-12-07 17:47 WAT: "Wire wallet adapter, Phantom
- * and Solflare, keep burner for demo." No Privy, no new API key, no
- * signup — the adapter is free and keyless. The burner (Judge Demo Mode)
- * stays the demo path; this provider only adds the real-custody path.
+ * Phantom + Solflare are the configured adapters (Esta 2026-12-07 17:47:
+ * "Wire wallet adapter, Phantom and Solflare, keep burner for demo"), and
+ * any other Wallet Standard wallet the browser has installed is detected
+ * by the adapter automatically and offered in the modal too. No Privy, no
+ * new API key, no signup.
+ *
+ * autoConnect is OFF on purpose (Esta 2026-12-07 22:31: a wallet
+ * connected itself on page load and she did not want that). Nothing
+ * connects until she picks a wallet in the modal and approves it.
+ *
+ * The burner (Judge Demo Mode) stays the demo path; this provider only
+ * adds the real-custody path.
  *
  * RPC_URL falls back to the public devnet endpoint in the browser
  * (HELIUS_RPC_URL is server-only env, never NEXT_PUBLIC_). Nothing here
@@ -22,7 +30,7 @@ export default function RatioWalletProvider({ children }: { children: React.Reac
   const wallets = useMemo(() => [new PhantomWalletAdapter(), new SolflareWalletAdapter()], []);
   return (
     <ConnectionProviderCompat endpoint={RPC_URL}>
-      <WalletProviderCompat wallets={wallets} autoConnect>
+      <WalletProviderCompat wallets={wallets}>
         {children}
       </WalletProviderCompat>
     </ConnectionProviderCompat>

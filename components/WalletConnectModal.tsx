@@ -13,9 +13,14 @@ import Button from "@/components/ui/Button";
  * gradients anywhere). This modal is built from the app's own
  * Card/Button tokens instead.
  *
- * Phantom + Solflare only (Esta 2026-12-07 17:47). No-wallet case is a
- * designed empty state — what it means + Install links — never a dead
- * button or a raw error.
+ * Phantom + Solflare are the configured adapters (Esta 2026-12-07
+ * 17:47), but the modal offers every wallet the adapter knows about —
+ * including any Wallet Standard wallet installed in the browser (Jupiter,
+ * Backpack, …). The old Phantom/Solflare-only filter hid those, so after
+ * disconnecting one, the modal showed nothing else. Nothing auto-connects;
+ * a wallet connects only when picked here and approved.
+ * No-wallet case is a designed empty state — what it means + Install
+ * links — never a dead button or a raw error.
  */
 export default function WalletConnectModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { wallets, select, connect } = useWallet();
@@ -24,11 +29,12 @@ export default function WalletConnectModal({ open, onClose }: { open: boolean; o
 
   if (!open) return null;
 
-  // Phantom + Solflare only, in that order — the adapters the provider
-  // was configured with. Anything else is never offered.
-  const offered = wallets
-    .filter((w) => w.adapter.name === "Phantom" || w.adapter.name === "Solflare")
-    .sort((a, b) => (a.adapter.name === "Phantom" ? -1 : b.adapter.name === "Phantom" ? 1 : 0));
+  // Every wallet the adapter knows about: Phantom + Solflare first (the
+  // configured adapters), then any Wallet Standard wallet the browser has
+  // installed, in the order the adapter reports them. The old
+  // Phantom/Solflare-only filter hid installed wallets like Jupiter.
+  const rank = (name: string) => (name === "Phantom" ? 0 : name === "Solflare" ? 1 : 2);
+  const offered = [...wallets].sort((a, b) => rank(a.adapter.name) - rank(b.adapter.name));
   const noneDetected =
     offered.length > 0 && offered.every((w) => w.readyState === WalletReadyState.NotDetected);
 
@@ -79,8 +85,8 @@ export default function WalletConnectModal({ open, onClose }: { open: boolean; o
           <div role="status" className="mt-4 rounded-xl border border-gold/40 bg-gold/10 p-3">
             <p className="text-[13px] font-bold text-bone">No Solana wallet detected in this browser.</p>
             <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
-              Install Phantom or Solflare to bet with your own wallet — or use Judge Demo Mode on the
-              Betting Floor instead, no install needed.
+              Install a Solana wallet — Phantom or Solflare, for example — to bet with your own wallet,
+              or use Judge Demo Mode on the Betting Floor instead, no install needed.
             </p>
           </div>
         )}
