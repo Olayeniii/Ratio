@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="220" viewBox="0 0 760 220" role="img" aria-labelledby="title desc">
-<title id="title">Ratio primary horizontal lockup</title><desc id="desc">Ratio opposing pressure mark and lowercase wordmark.</desc>
-<g transform="translate(40 30) scale(1.05)">
-      <path d="M 0,0 L 74,44 L 74,116 L 0,160 L 0,105 L 38,80 L 0,55 Z" fill="#191919"/>
-      <path d="M 164,0 L 90,44 L 90,116 L 164,160 L 164,105 L 126,80 L 164,55 Z" fill="#191919"/>
-      <rect x="80" y="66" width="4" height="28" fill="#F06432"/>
-    </g><text x="250" y="151" fill="#191919" font-family="Inter, Manrope, Arial, sans-serif" font-size="142" font-weight="650" letter-spacing="-8">ratio</text></svg>
