@@ -366,7 +366,13 @@ export async function huntWhales(opts?: {
 }): Promise<HuntResult> {
   const symbols = opts?.symbols ?? [...HUNT_SYMBOLS];
   const fillsPerSymbol = opts?.fillsPerSymbol ?? 500;
-  const candidatesPerSymbol = opts?.candidatesPerSymbol ?? 20;
+  // Fewer candidates on the public RPC: 60 lookups at concurrency 3
+  // + 429 retries take 60–120s on Vercel's shared IPs, far past the
+  // route's wait, so the hunt never lands and the board sits on "still
+  // running". 8/symbol (24 total) is the biggest trades only — the most
+  // likely whales — and finishes in ~15s. Keyed Helius keeps 20/symbol.
+  const candidatesPerSymbol =
+    opts?.candidatesPerSymbol ?? (MAINNET_RPC_URL.includes("helius-rpc.com") ? 20 : 8);
   const wantSol = opts?.wantSol ?? 6;
   const wantOther = opts?.wantOther ?? 4;
 

@@ -47,8 +47,10 @@ export const dynamic = "force-dynamic";
  * then Pyth push, then Jupiter display-only), every card labelled DEMO.
  * Never present a mocked position as a real live position.
  */
-/** Max time the route waits for a cold Phoenix hunt before answering with the scanning board. */
-const PHOENIX_WAIT_MS = 9_000;
+/** Max time the route waits for a cold Phoenix hunt before answering with the scanning board.
+ * 20s: the public-RPC hunt needs ~15s (8 candidates/symbol, concurrency 3);
+ * the frontend aborts at 25s, so 20s stays under it. Vercel Hobby caps at 60s. */
+const PHOENIX_WAIT_MS = 20_000;
 
 export async function GET() {
   try {
