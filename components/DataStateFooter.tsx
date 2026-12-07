@@ -87,7 +87,7 @@ export default function DataStateFooter() {
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-bold text-bone">Ratio</span>
         <span aria-hidden className="text-line">/</span>
-        <span className="font-bold text-eruption">Devnet only · Play money</span>
+        <span className="font-bold text-eruption">Devnet · mUSDC stakes, no real money</span>
         <span aria-hidden className="text-line">/</span>
         {source === "unknown" ? (
           <span className="inline-block h-3.5 w-16 animate-pulse rounded bg-line align-middle" role="status" aria-label="Checking data state" />

@@ -18,9 +18,9 @@ import { tickChange } from "@/lib/position";
  * public key.
  *
  * LIVE means live price DATA, never live money: the bar always carries
- * a devnet play-money pill next to it, on every viewport. On phones the
- * pill shortens to "Devnet · Play Money" and Connect shortens to "Connect"
- * so the two share one row instead of stacking. When a wallet is
+ * a devnet stakes pill next to it, on every viewport. On phones the
+ * pill shortens to "Devnet · mUSDC stakes" and Connect shortens to
+ * "Connect" so the two share one row instead of stacking. When a wallet is
  * connected, it moves up to row 1, right of LIVE (address + × to
  * disconnect on phones), and Connect leaves row 2.
  */
@@ -103,7 +103,7 @@ export default function TopBar() {
       </span>
       {/* LIVE = live price DATA. "DATA" hides below 420px so the connected
           wallet fits on row 1 next to it on phones. */}
-      <Badge tone="live" dot title="Live price data — Solana devnet, play money only">
+      <Badge tone="live" dot title="Live price data — Solana devnet, mUSDC stakes only">
         <span className="blink" aria-hidden>
           LIVE
         </span>
@@ -124,13 +124,13 @@ export default function TopBar() {
           the bar is a single row. */}
       <div className="basis-full sm:hidden" aria-hidden />
       {/* DEVNET pill: inline, sized to content, on the SAME row as Connect
-          on phones — shortened to "Devnet · Play Money" below sm so the
+          on phones — shortened to "Devnet · mUSDC stakes" below sm so the
           two fit side by side at 360–430px. Full text returns on sm+.
           It never hides and never takes a full-width row. */}
       <span className="flex w-auto">
         <span className="rounded-full border border-eruption/60 bg-eruption/10 px-2 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-eruption">
-          <span className="sm:hidden">Devnet · Play Money</span>
-          <span className="hidden sm:inline">Solana Devnet · Play Money</span>
+          <span className="sm:hidden">Devnet · mUSDC stakes</span>
+          <span className="hidden sm:inline">Solana devnet · mUSDC stakes</span>
         </span>
       </span>
       {/* Connect (disconnected only): compact, sized to content, next to the

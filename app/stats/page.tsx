@@ -133,7 +133,7 @@ export default function StatsPage() {
         <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
           <h1 className="text-[26px] font-extrabold leading-tight tracking-tight">Stats</h1>
           <span className="rounded-md border border-line bg-panel px-2 py-1 font-mono text-[10px] font-bold tracking-wider text-molten">
-            SOLANA DEVNET · PLAY MONEY
+            SOLANA DEVNET · mUSDC STAKES
           </span>
         </div>
         <p className="mt-2 max-w-[640px] font-mono text-[12px] leading-relaxed text-dim">

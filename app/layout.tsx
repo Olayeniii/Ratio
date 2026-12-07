@@ -22,7 +22,7 @@ const grotesk = Space_Grotesk({ subsets: ["latin"], weight: ["500", "600", "700"
 export const metadata: Metadata = {
   metadataBase: new URL("https://ratio.iyforge.xyz"),
   title: "Ratio — Ratio the Whale",
-  description: "Bet on whether a specific whale wallet gets its leveraged perp position liquidated. Real pm-AMM markets on Solana devnet, auto-resolved by a Pyth keeper.",
+  description: "Bet REKT or SURVIVE on whether a whale's leveraged perp gets liquidated. Whale-liquidation markets on Solana devnet, auto-resolved by a Pyth keeper.",
   openGraph: {
     title: "Ratio — Ratio the Whale",
     description:

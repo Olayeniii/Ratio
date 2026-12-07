@@ -32,6 +32,7 @@
  * price crossing that snapshot threshold: a proxy for the liquidation
  * event, not the event itself (whale can close / add collateral).
  */
+import { createHash } from "crypto";
 import { Connection, PublicKey } from "@solana/web3.js";
 import type { Side } from "./liquidation";
 
@@ -286,6 +287,12 @@ export interface HuntResult {
       live zero apart: mainnet.helius-rpc.com vs the public fallback
       api.mainnet-beta.solana.com when MAINNET_RPC_URL is unset. */
   rpcHost: string;
+  /** First 8 hex of SHA-256 of the RPC URL — a fingerprint, not the key.
+      Proves whether the deployed value matches the local one (local
+      MAINNET_RPC_URL hashes to 7c90b141…). A mismatch means Vercel holds
+      a different/stale key; a match means Helius is rejecting this key
+      from Vercel's servers specifically. */
+  rpcKeyHash: string;
   /** First lookup error, URLs stripped (the RPC URL carries the api key)
       and truncated — names a 401 / 403 / 429 / timeout instead of just
       counting "threw". */
@@ -492,6 +499,7 @@ export async function huntWhales(opts?: {
         return "invalid-url";
       }
     })(),
+    rpcKeyHash: createHash("sha256").update(MAINNET_RPC_URL).digest("hex").slice(0, 8),
     txFirstError,
     perSymbol,
   };

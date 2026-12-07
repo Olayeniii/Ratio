@@ -68,7 +68,7 @@ export default function WalletConnectModal({ open, onClose }: { open: boolean; o
           <div>
             <h2 className="text-[17px] font-extrabold tracking-tight text-bone">Connect your wallet</h2>
             <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
-              Solana devnet only · play money. Your wallet signs every trade — Ratio never sees your keys.
+              Devnet only — you stake mUSDC play money, never real cash. Your wallet signs every trade; Ratio never sees your keys.
             </p>
           </div>
           <button

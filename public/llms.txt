@@ -1,9 +1,9 @@
 # Ratio — bet on whether a whale's leveraged perp gets liquidated.
 
-> Ratio is a prediction market on Solana where you bet on whether a specific
-> "whale" wallet gets its leveraged perpetual position liquidated.
-> Hunter → Rekt Card → Betting Floor. Bet REKT (YES, it gets liquidated) or
-> SURVIVE (NO, it doesn't). Markets are pm-AMM and auto-resolve on the Pyth
+> Ratio is a whale-liquidation betting market on Solana: pick a whale's
+> leveraged perp position and bet REKT (it gets liquidated) or SURVIVE
+> (it doesn't) before the deadline.
+> Hunter → Rekt Card → Betting Floor. Markets are pm-AMM and auto-resolve on the Pyth
 > SOL/USD price — no manual resolve, no admin button.
 
 ## What it does
@@ -29,7 +29,8 @@
   not a source.
 - Settlement price: Pyth SOL/USD push feed, read on-chain.
 - Drift, Jupiter and Phoenix data is mainnet. The betting market itself is
-  Solana devnet play money (mUSDC, faucet-funded). No real money.
+  Solana devnet, staked in mUSDC play money from the faucet. Nothing here
+  is real money.
 
 ## Honest status
 

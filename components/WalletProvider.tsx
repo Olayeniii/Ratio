@@ -24,7 +24,8 @@ import { RPC_URL } from "@/lib/constants";
  * RPC_URL falls back to the public devnet endpoint in the browser
  * (HELIUS_RPC_URL is server-only env, never NEXT_PUBLIC_). Nothing here
  * can reach mainnet: every market, mint and program id in the app is a
- * devnet one, and the UI labels the whole app SOLANA DEVNET · PLAY MONEY.
+ * devnet one, and the UI labels the whole app with the devnet mUSDC
+ * stakes pill.
  */
 export default function RatioWalletProvider({ children }: { children: React.ReactNode }) {
   const wallets = useMemo(() => [new PhantomWalletAdapter(), new SolflareWalletAdapter()], []);
