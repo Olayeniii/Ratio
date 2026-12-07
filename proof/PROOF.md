@@ -1,13 +1,13 @@
-# Ratio v2 — dependency proof (whale liquidation betting)
+# Ratio — dependency proof (whale liquidation betting)
 
 > Status: **FIRST LIVE WHALE CYCLE COMPLETE — 2026-12-07 19:15–19:26 WAT (18:15–18:26 UTC). See §8.**
 > Last updated: Mon 2026-12-07 ~19:35 WAT (18:35 UTC).
-> Scope: Ratio v2 pivot — whale liquidation betting on Solana devnet (pm-AMM)
+> Scope: Ratio pivot — whale liquidation betting on Solana devnet (pm-AMM)
 > with live Phoenix Rise whale positions as the market source and Pyth push
 > as settlement. Devnet only. No UI built, nothing pushed, nothing submitted.
 > v1 proof (price markets, on hold over Pulse overlap) is archived at
 > `~/workspace/perps-prediction-markets/ratio-v1-archive/proof/PROOF.md` —
-> read it, do not overwrite it. This file is the v2 record.
+> read it, do not overwrite it. This file is the record of the current build.
 > Hackathon-master Phase 10 (dependency proof) + Phase 13 (claim ledger).
 
 ## Environment

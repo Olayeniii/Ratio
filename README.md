@@ -1,4 +1,4 @@
-# Ratio v2 — Ratio the Whale
+# Ratio — Ratio the Whale
 
 **"Don't just watch them get rekt. Ratio the Whale."**
 
@@ -361,8 +361,8 @@ Verified live 2026-12-07 (all times UTC unless noted):
 ## Prior art
 
 - **Pulse** (a friend's entry): a pm-AMM crypto price market on Solana
-  devnet with a Pyth keeper. v1 Ratio overlapped it (SOL/USD price
-  markets) and was put ON HOLD over that overlap. **v2 pivots away from
+  devnet with a Pyth keeper. The first version overlapped it (SOL/USD price
+  markets) and was put ON HOLD over that overlap. **Ratio pivots away from
   it:** the market is not a price bet but a whale-liquidation bet sourced
   from live Phoenix perp positions, with a Rekt Card and a
   distance-to-liquidation ranking. The pm-AMM + Pyth keeper mechanics are

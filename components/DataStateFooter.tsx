@@ -79,16 +79,24 @@ export default function DataStateFooter() {
   }, [pathname]);
 
   const copy = footerCopy(source);
+  // Terminal strip: one slim mono line. No credits anywhere in this
+  // codebase (verified 2026-12-07: no "Built with" credit exists) and
+  // none is added here — the footer states the data state only.
   return (
-    <footer className="mt-4 border-t border-line pt-2 font-mono text-[10px] leading-snug text-dim">
-      <p>
-        RATIO v2 · DEVNET ONLY · PLAY MONEY ·{" "}
+    <footer className="mt-4 border-t border-line pt-2.5 font-mono text-[10px] uppercase leading-snug tracking-wider text-dim">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-bold text-bone">Ratio</span>
+        <span aria-hidden className="text-line">/</span>
+        <span className="font-bold text-eruption">Devnet only · Play money</span>
+        <span aria-hidden className="text-line">/</span>
         {source === "unknown" ? (
-          <span className="inline-block h-3.5 w-16 animate-pulse rounded-full bg-line align-middle" role="status" aria-label="Checking data state" />
+          <span className="inline-block h-3.5 w-16 animate-pulse rounded bg-line align-middle" role="status" aria-label="Checking data state" />
         ) : (
           <Badge tone={source === "demo" ? "demo" : "live"}>{copy.badge}</Badge>
-        )}{" "}
-        {source === "unknown" ? "Checking whether the whale board is live Phoenix or demo…" : copy.text}
+        )}
+        <span className="normal-case tracking-normal">
+          {source === "unknown" ? "Checking whether the whale board is live Phoenix or demo…" : copy.text}
+        </span>
       </p>
     </footer>
   );
