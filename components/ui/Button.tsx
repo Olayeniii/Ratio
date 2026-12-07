@@ -7,7 +7,8 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
  * Radius, height and focus ring come from the design-system tokens;
  * every state is explicit: default / hover / focus-visible / active /
  * disabled (50% opacity, shadcn) / loading (spinner + label kept).
- * Terminal: labels are uppercase mono-style (bold, tracked-out).
+ * Terminal: labels are uppercase Outfit ExtraBold, tracked-out
+ * (Volcanic type direction — headings/brand/CTAs in Outfit).
  *
  * Sizes follow shadcn: sm 32px, md 40px, lg 48px (44px+ on touch).
  */
@@ -52,7 +53,7 @@ export default function Button({
       type="button"
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg font-extrabold uppercase tracking-wider transition-all duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60 disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${sizes[size]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg font-display font-extrabold uppercase tracking-wider transition-all duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60 disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${sizes[size]} ${className}`}
       {...rest}
     >
       {loading ? (

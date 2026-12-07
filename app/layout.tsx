@@ -1,10 +1,23 @@
 import type { Metadata } from "next";
+import { Inter, Outfit, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import Sidebar from "@/components/Sidebar";
 import TopBar from "@/components/TopBar";
 import MobileNav from "@/components/MobileNav";
 import DataStateFooter from "@/components/DataStateFooter";
 import RatioWalletProvider from "@/components/WalletProvider";
+
+/**
+ * Volcanic type direction (reviewer, Esta 2026-12-07): bold, modern,
+ * slightly aggressive type to hold up against the high-contrast heat.
+ * Free Google Fonts route, self-hosted via next/font/google — no CDN.
+ * Headings/brand/CTAs → Outfit ExtraBold; body/UI/tables → Inter;
+ * accent/numbers (prices, distances, rankings) → Space Grotesk.
+ * Heavy weights on headings (700–900); no thin or decorative serifs.
+ */
+const outfit = Outfit({ subsets: ["latin"], weight: ["700", "800", "900"], variable: "--font-outfit", display: "swap" });
+const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], variable: "--font-inter", display: "swap" });
+const grotesk = Space_Grotesk({ subsets: ["latin"], weight: ["500", "600", "700"], variable: "--font-grotesk", display: "swap" });
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://ratio.iyforge.xyz"),
@@ -51,7 +64,7 @@ export const metadata: Metadata = {
  */
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" className={`${outfit.variable} ${inter.variable} ${grotesk.variable}`}>
       <body>
         <RatioWalletProvider>
           <div className="flex min-h-screen bg-ink text-bone">

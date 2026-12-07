@@ -277,6 +277,11 @@ export interface HuntResult {
   scannedFills: number;
   scannedTraders: number;
   skippedNoLiq: number;
+  /** Mainnet getTransaction lookups: how many ran, how many threw, how
+   * many returned nothing (tx null or no parseable authority). When the
+   * live board shows "0 traders", these say whether every lookup failed
+   * (threw) or the venue genuinely had no resolvable traders (null). */
+  txLookups: { attempted: number; threw: number; null: number };
   perSymbol: Record<string, { fills: number; traders: number; positions: number }>;
   error?: string;
 }
@@ -374,19 +379,36 @@ export async function huntWhales(opts?: {
   const txConcurrency = keyedRpc ? 12 : 3;
   const txPauseMs = keyedRpc ? 50 : 250;
   const mainnet = new Connection(MAINNET_RPC_URL, "confirmed");
+  // Counters for the huntNote: a failed lookup returns null either way,
+  // so without these "0 traders" is indistinguishable from an empty venue.
+  // `threw` = withRetry gave up (RPC error / rate limit); `null` = the
+  // lookup answered but yielded no authority (tx null or unparseable).
+  let txThrew = 0;
+  let txNull = 0;
   const authorities = await mapWithConcurrency(prioritized, txConcurrency, async ({ sig }) => {
     let tx: unknown;
+    let threw = false;
     try {
       tx = await withRetry(
         () => mainnet.getTransaction(sig, { maxSupportedTransactionVersion: 0 }),
         `getTx ${sig.slice(0, 8)}`,
       );
     } catch {
+      threw = true;
       tx = null;
     }
     await new Promise((r) => setTimeout(r, txPauseMs));
-    if (!tx) return null;
-    return extractAuthority(tx);
+    if (threw) {
+      txThrew++;
+      return null;
+    }
+    if (!tx) {
+      txNull++;
+      return null;
+    }
+    const authority = extractAuthority(tx);
+    if (!authority) txNull++;
+    return authority;
   });
   const seen = new Set<string>();
   const traders: string[] = [];
@@ -446,6 +468,7 @@ export async function huntWhales(opts?: {
     scannedFills: allFills.length,
     scannedTraders: traders.length,
     skippedNoLiq,
+    txLookups: { attempted: prioritized.length, threw: txThrew, null: txNull },
     perSymbol,
   };
 }

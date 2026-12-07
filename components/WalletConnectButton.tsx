@@ -47,7 +47,12 @@ export default function WalletConnectButton({ size = "md", className = "" }: { s
     <>
       <Button size={size} variant="secondary" loading={connecting} onClick={() => setModalOpen(true)} className={className}>
         <Wallet className="h-4 w-4 text-molten" aria-hidden />
-        {connecting ? "Connecting…" : "Connect wallet"}
+        {connecting ? "Connecting…" : (
+          <>
+            <span className="sm:hidden">Connect</span>
+            <span className="hidden sm:inline">Connect wallet</span>
+          </>
+        )}
       </Button>
       <WalletConnectModal open={modalOpen} onClose={() => setModalOpen(false)} />
     </>

@@ -17,8 +17,9 @@ import { tickChange } from "@/lib/position";
  * public key.
  *
  * LIVE means live price DATA, never live money: the bar always carries
- * "SOLANA DEVNET · PLAY MONEY" next to it, on every viewport — the pill
- * wraps to its own row on phones rather than hiding.
+ * a devnet play-money pill next to it, on every viewport. On phones the
+ * pill shortens to "Devnet · Play Money" and Connect shortens to "Connect"
+ * so the two share one row instead of stacking.
  */
 export default function TopBar() {
   const [price, setPrice] = useState<number | null>(null);
@@ -59,7 +60,14 @@ export default function TopBar() {
 
   return (
     <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-panel px-3 py-2.5 shadow-card sm:px-4">
-      <span className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap font-mono text-[13px]">
+      {/* Logo at the top left of the bar on phones only — the sidebar is
+          hidden below sm, so the bar is the only chrome. Symbol only (the
+          full lockup + price + LIVE do not fit one 390px row); the sidebar
+          keeps the full lockup on sm+. */}
+      <a href="/" aria-label="Ratio — home" className="flex shrink-0 items-center sm:hidden">
+        <img src="/ratio-symbol-dark.svg" alt="Ratio" className="h-7 w-7" />
+      </a>
+      <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap font-mono text-[13px]">
         <Activity className="h-4 w-4 shrink-0 text-molten" aria-hidden />
         <span className="shrink-0 font-bold uppercase tracking-wider text-ash">SOL/USD</span>
         {price === null && !error && <TopBarSkeleton />}
@@ -97,20 +105,28 @@ export default function TopBar() {
         </span>{" "}
         DATA
       </Badge>
-      {/* DEVNET pill: its own centred row on phones — the price + LIVE
-          badge already fill the top row at 360–430px, and sharing it made
-          the pill overlap the price (builder C, 2026-12-07 20:58). On sm+
-          it sits inline next to LIVE. */}
-      <span className="flex w-full justify-center sm:w-auto">
+      {/* Line break on phones only: the devnet pill + Connect always start
+          row 2 on mobile (logo + price + LIVE own row 1), so the row can
+          never overflow under the LIVE badge. Hidden on sm+, where the bar
+          is a single row. */}
+      <div className="basis-full sm:hidden" aria-hidden />
+      {/* DEVNET pill: inline, sized to content, on the SAME row as Connect
+          on phones — shortened to "Devnet · Play Money" below sm so the
+          two fit side by side at 360–430px. Full text returns on sm+.
+          It never hides and never takes a full-width row. */}
+      <span className="flex w-auto">
         <span className="rounded-full border border-eruption/60 bg-eruption/10 px-2 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-eruption">
-          Solana Devnet · Play Money
+          <span className="sm:hidden">Devnet · Play Money</span>
+          <span className="hidden sm:inline">Solana Devnet · Play Money</span>
         </span>
       </span>
-      {/* Connect wraps to its own full-width row on phones (the old single
-          row clipped the SOL price under the button at 390px). On sm+ it
-          stays on the top row, next to LIVE. */}
-      <span className="flex w-full sm:w-auto">
-        <WalletConnectButton size="sm" className="w-full justify-center sm:w-auto" />
+      {/* Connect: compact, sized to content, next to the devnet pill — never
+          a full-width row on phones (the old full-width button stacked the
+          bar into three tall rows). On sm+ it stays on the top row. The
+          extra ml-2 keeps it a touch further from the pill than the
+          container gap alone. */}
+      <span className="ml-2 flex w-auto">
+        <WalletConnectButton size="sm" className="w-auto" />
       </span>
     </div>
   );

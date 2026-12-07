@@ -26,7 +26,19 @@ const config: Config = {
         ash: "#E9E0D8",
         dim: "#93827B", // Smoke — secondary text
       },
-      fontFamily: { sans: ["Inter", "system-ui", "sans-serif"], mono: ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"] },
+      fontFamily: {
+        sans: ["var(--font-inter)", "system-ui", "sans-serif"],
+        // Headings / brand / big CTAs — Outfit ExtraBold (Volcanic type
+        // direction, reviewer 2026-12-07). Use via font-display or the
+        // h1/h2/h3 rule in globals.css.
+        display: ["var(--font-outfit)", "var(--font-inter)", "system-ui", "sans-serif"],
+        // Terminal data token: in this codebase font-mono IS the data
+        // voice (prices, distances, counts, table figures). Its face is
+        // now Space Grotesk per the Volcanic type direction — the
+        // tabular-nums rule in globals.css keeps figures from jittering.
+        // ui-monospace stays as the fallback for addresses/hashes.
+        mono: ["var(--font-grotesk)", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+      },
       // Radius scale from one root (shadcn): --radius 12px cascades.
       // sm 8 / md 10 / lg 12 / xl 16 / pill 9999. No arbitrary radii.
       borderRadius: {

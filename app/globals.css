@@ -20,8 +20,16 @@ html {
 body {
   background: var(--ink);
   color: #e9e0d8;
-  font-family: Inter, system-ui, -apple-system, sans-serif;
+  font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Headings render in Outfit (Volcanic type direction). Weight stays with
+   the utility classes (font-extrabold on hero/section titles); the
+   font-mono utility still wins on elements that use it (e.g. the Rekt
+   Card wallet-address h1), since a class beats an element selector. */
+h1, h2, h3 {
+  font-family: var(--font-outfit), var(--font-inter), system-ui, sans-serif;
 }
 
 /* Terminal data: tabular figures everywhere mono type appears, so

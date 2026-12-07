@@ -36,9 +36,13 @@ export default function TopWhalesPage() {
   loadBoardRef.current = loadBoard;
 
   // Cold start: the API answers with DEMO + huntStatus "scanning" while the
-  // live Phoenix hunt runs — poll every 15s until it lands.
+  // live Phoenix hunt runs — poll every 15s until it lands. Also poll while
+  // the board source is "demo": when the hunt ran but found 0 qualifying
+  // positions, the route answers the demo board with NO huntStatus, so
+  // scanning-only polling would sit on the demo board forever. Stop once a
+  // real board lands (source "phoenix-live" or "multi-venue-live").
   useEffect(() => {
-    if (board?.huntStatus !== "scanning") return;
+    if (board?.huntStatus !== "scanning" && board?.source !== "demo") return;
     const t = setTimeout(() => void loadBoard(), 15_000);
     return () => clearTimeout(t);
   }, [board, loadBoard]);

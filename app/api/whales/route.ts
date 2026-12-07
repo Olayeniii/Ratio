@@ -89,7 +89,7 @@ export async function GET() {
     // Both venues ran but found nothing rankable — say so, then demo fallback.
     return NextResponse.json({
       ...(await demoBoard()),
-      huntNote: `Real hunt ran but found 0 qualifying positions — Phoenix scanned ${hunt.scannedFills} fills across SOL/BTC/ETH, ${hunt.scannedTraders} traders, ${hunt.skippedNoLiq} skipped (no computable liquidation price); Jupiter Perps scanned ${jupiter.scannedPositions} Position accounts, ${jupiter.openPositions} open (${jupiter.status}). Showing DEMO board.`,
+      huntNote: `Real hunt ran but found 0 qualifying positions — Phoenix scanned ${hunt.scannedFills} fills across SOL/BTC/ETH, ${hunt.scannedTraders} traders (tx lookups ${hunt.txLookups.attempted} attempted / ${hunt.txLookups.threw} threw / ${hunt.txLookups.null} null), ${hunt.skippedNoLiq} skipped (no computable liquidation price); Jupiter Perps scanned ${jupiter.scannedPositions} Position accounts, ${jupiter.openPositions} open (${jupiter.status}). Showing DEMO board.`,
     });
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
