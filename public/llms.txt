@@ -1,0 +1,50 @@
+# Ratio — bet on whether a whale's leveraged perp gets liquidated.
+
+> Ratio is a prediction market on Solana where you bet on whether a specific
+> "whale" wallet gets its leveraged perpetual position liquidated.
+> Hunter → Rekt Card → Betting Floor. Bet REKT (YES, it gets liquidated) or
+> SURVIVE (NO, it doesn't). Markets are pm-AMM and auto-resolve on the Pyth
+> SOL/USD price — no manual resolve, no admin button.
+
+## What it does
+
+- Hunter: enter a Solana wallet or pick a whale from the live leaderboard,
+  ranked closest to liquidation first.
+- Rekt Card: the whale's live perp position — side, leverage (estimate),
+  entry, liquidation price (cross-margin estimate), and distance to
+  liquidation, ticking live as the SOL price moves.
+- Betting Floor: trade REKT vs SURVIVE in one click. Judge Demo Mode
+  generates an ephemeral burner wallet; or connect Phantom / Solflare and
+  bet with your own wallet.
+- Auto-resolve: a Pyth keeper settles the market when the price hits the
+  whale's liquidation price before the deadline; otherwise SURVIVE wins.
+  Winnings are claimable on-chain.
+
+## Live data
+
+- Whale positions: Phoenix (per-wallet positions, liquidation price) and
+  Jupiter Perps (on-chain Position accounts, liquidation derived from
+  entry/collateral/size — borrow fees excluded, labelled an estimate).
+  Drift is dead (April 2026 exploit, perp markets gone on-chain) and is
+  not a source.
+- Settlement price: Pyth SOL/USD push feed, read on-chain.
+- Drift, Jupiter and Phoenix data is mainnet. The betting market itself is
+  Solana devnet play money (mUSDC, faucet-funded). No real money.
+
+## Honest status
+
+- Live cycle proven on devnet 2026-12-07: market 276309651525111,
+  "Will J7cQ…NbrH get REKT by 19:25?", 600 s, resolved SURVIVE (NO) on
+  Pyth SOL/USD $60.982798. All 8 transaction signatures (faucet, create,
+  both trades, resolve, claim) are in proof/PROOF.md §8 of the repo.
+- The whale was 137% from liquidation and stayed healthy — a proof of the
+  mechanics, not a close call. The market settles on the price crossing
+  the snapshot liquidation threshold, a proxy for liquidation, not the
+  liquidation event itself.
+
+## Links
+
+- Site: https://ratio.iyforge.xyz
+- Repo: https://github.com/Olayeniii/Ratio
+- Example market: https://pm-amm-devnet.vercel.app/market/276309651525111
+- Sitemap: https://ratio.iyforge.xyz/sitemap.xml

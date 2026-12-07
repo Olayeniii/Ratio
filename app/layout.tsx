@@ -6,8 +6,23 @@ import DataStateFooter from "@/components/DataStateFooter";
 import RatioWalletProvider from "@/components/WalletProvider";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://ratio.iyforge.xyz"),
   title: "Ratio — Ratio the Whale",
   description: "Bet on whether a specific whale wallet gets its leveraged perp position liquidated. Real pm-AMM markets on Solana devnet, auto-resolved by a Pyth keeper.",
+  openGraph: {
+    title: "Ratio — Ratio the Whale",
+    description:
+      "Don't just watch them get rekt. Bet on whether a whale's leveraged perp gets liquidated — real pm-AMM markets on Solana, auto-resolved by Pyth.",
+    url: "https://ratio.iyforge.xyz",
+    siteName: "Ratio",
+    type: "website",
+  },
+  twitter: {
+    card: "summary",
+    title: "Ratio — Ratio the Whale",
+    description:
+      "Don't just watch them get rekt. Bet on whether a whale's leveraged perp gets liquidated — real pm-AMM markets on Solana, auto-resolved by Pyth.",
+  },
   icons: {
     // Full favicon set from the ChatGPT logo package (Pressure Mark,
     // refinement B). SVG first, PNG fallbacks for browsers that need them.

@@ -22,6 +22,7 @@ export default function DataStateFooter() {
 
   useEffect(() => {
     let alive = true;
+    const timers: ReturnType<typeof setTimeout>[] = [];
     if (pathname === "/hunt") {
       const live = new URLSearchParams(window.location.search).get("live") === "1";
       if (alive) setSource(live ? "phoenix-live" : "demo");
@@ -32,22 +33,48 @@ export default function DataStateFooter() {
     fetch("/api/whales")
       .then((r) => r.json())
       .then((j) => {
-        if (alive)
-          setSource(
-            j.source === "phoenix-live"
-              ? "phoenix-live"
-              : j.source === "multi-venue-live"
-                ? "multi-venue-live"
-                : j.source === "demo"
-                  ? "demo"
-                  : "unknown",
-          );
+        if (!alive) return;
+        setSource(
+          j.source === "phoenix-live"
+            ? "phoenix-live"
+            : j.source === "multi-venue-live"
+              ? "multi-venue-live"
+              : j.source === "demo"
+                ? "demo"
+                : "unknown",
+        );
+        // First load answers Phoenix-only while Jupiter is still scanning
+        // (3–4 min background scan). Re-fetch once when it lands, like the
+        // board does, or the footer sticks on LIVE · PHOENIX under a
+        // Phoenix + Jupiter board.
+        if (j.jupiterStatus === "scanning") {
+          const t = setTimeout(() => {
+            if (!alive) return;
+            fetch("/api/whales")
+              .then((r) => r.json())
+              .then((j2) => {
+                if (alive)
+                  setSource(
+                    j2.source === "multi-venue-live"
+                      ? "multi-venue-live"
+                      : j2.source === "phoenix-live"
+                        ? "phoenix-live"
+                        : j2.source === "demo"
+                          ? "demo"
+                          : "unknown",
+                  );
+              })
+              .catch(() => {});
+          }, 45000);
+          timers.push(t);
+        }
       })
       .catch(() => {
         if (alive) setSource("unknown");
       });
     return () => {
       alive = false;
+      timers.forEach(clearTimeout);
     };
   }, [pathname]);
 
