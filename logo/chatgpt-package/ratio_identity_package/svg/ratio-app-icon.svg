@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
-<title id="title">Ratio app icon</title><desc id="desc">Ratio opposing pressure mark and lowercase wordmark.</desc>
-<rect width="256" height="256" rx="48" fill="#191919"/><g transform="translate(46 48) scale(0.99)">
-      <path d="M 0,0 L 74,44 L 74,116 L 0,160 L 0,105 L 38,80 L 0,55 Z" fill="#EEEAE3"/>
-      <path d="M 164,0 L 90,44 L 90,116 L 164,160 L 164,105 L 126,80 L 164,55 Z" fill="#EEEAE3"/>
-      <rect x="80" y="66" width="4" height="28" fill="#F06432"/>
-    </g></svg>
