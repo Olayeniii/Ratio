@@ -6,6 +6,7 @@ import { ArrowRight, TrendingDown, TrendingUp } from "lucide-react";
 import { IconHunt } from "@/components/icons";
 import { distancePct, truncAddress, type Side } from "@/lib/liquidation";
 import { takeTopWhales } from "@/lib/whales";
+import { isBettableSymbol } from "@/lib/constants";
 import { pluralize, snapshotLabel } from "@/lib/position";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
@@ -25,8 +26,8 @@ type BoardSort = "distance" | "size";
  * The Top Whales board — live hunt across two venues (Phoenix + Jupiter
  * Perps), SOL + BTC + ETH, as an intelligence table: wallet, side, size,
  * leverage, liq price, distance, updated. Ranked closest to rekt first
- * (SOL first — the market settles on SOL only; SOL rows open a Rekt Card,
- * BTC/ETH rows are a live leaderboard, labelled as such).
+ * (SOL first; SOL, BTC and ETH rows open a Rekt Card, each market settling
+ * on its own Pyth feed).
  * On phones the table becomes stacked rows — same data, no sideways scroll.
  * Leverage is derived from entry/liquidation (est.); liquidation is the
  * venue's live cross-margin estimate — for Jupiter rows it is derived from
@@ -123,7 +124,7 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
     const sorted = sort === "size"
       ? [...rows].sort((a, b) => Math.abs(b.sizeUsd) - Math.abs(a.sizeUsd))
       : (() => {
-          // Closest to rekt, SOL first — the market settles on SOL only.
+          // Closest to rekt, SOL first.
           const byD = (a: RowWhale, b: RowWhale) => (a.d ?? Infinity) - (b.d ?? Infinity);
           return [...rows.filter((w) => w.symbol === "SOL").sort(byD), ...rows.filter((w) => w.symbol !== "SOL").sort(byD)];
         })();
@@ -258,7 +259,7 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
               </thead>
               <tbody>
                 {whales.map((w) => {
-                  const bettable = w.symbol === "SOL" || w.demo;
+                  const bettable = isBettableSymbol(w.symbol) || w.demo;
                   return (
                     <tr
                       key={`${w.symbol}-${w.walletAddress}`}
@@ -316,7 +317,7 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
           {/* Mobile — stacked rows, same data, no sideways scroll. */}
           <ul className="mt-3 space-y-2 sm:hidden">
             {whales.map((w) => {
-              const bettable = w.symbol === "SOL" || w.demo;
+              const bettable = isBettableSymbol(w.symbol) || w.demo;
               const inner = (
                 <>
                   <span className="flex flex-wrap items-center gap-1.5">
@@ -358,7 +359,7 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
                         Open Rekt Card <ArrowRight className="h-3.5 w-3.5" aria-hidden />
                       </span>
                     ) : (
-                      <span>Market settles on SOL</span>
+                      <span>Leaderboard only</span>
                     )}
                   </span>
                 </>

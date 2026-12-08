@@ -8,7 +8,8 @@ import { IconHunt } from "@/components/icons";
 import { deadlineLabel, distancePct, isValidSolanaAddress, liquidationPrice, nextFriday8pmUTC, truncAddress, type Side } from "@/lib/liquidation";
 import { buildPositionParams, snapshotLabel, type PositionSnapshot } from "@/lib/position";
 import type { HuntWalletResult } from "@/lib/hunt";
-import { closestSolWhale } from "@/lib/whales";
+import { closestWhale } from "@/lib/whales";
+import { isBettableSymbol } from "@/lib/constants";
 import TopWhalesBoard, { formatPositionSize } from "@/components/TopWhalesBoard";
 import LiveFeed from "@/components/LiveFeed";
 import DistanceGauge from "@/components/DistanceGauge";
@@ -36,6 +37,8 @@ interface Whale {
 interface Board {
   source: string;
   markPrice: number | null;
+  /** Live mark per symbol (SOL/BTC/ETH) — the rail prices the top whale against its own symbol's mark. */
+  marks?: Record<string, number>;
   markSource: string | null;
   markNote: string;
   whales: Whale[];
@@ -107,19 +110,19 @@ export default function HunterPage() {
 
   const mark = board?.markPrice ?? null;
   const manualLiq = mark !== null ? liquidationPrice(mark, lev, side) : null;
-  // SOL ONLY. The rail shows the SOL mark next to this whale and its
-  // "Open Ratio Market" button settles on SOL — a BTC/ETH whale must never
-  // be displayed here (2026-12-07: a BTC whale's $40,914 liquidation sat
-  // next to a $61.40 SOL mark with a 13.7% distance computed vs the BTC
-  // mark). Non-SOL whales live on the Top Whales board as a leaderboard.
-  const top = board ? closestSolWhale(board.whales) : null;
-  const topNonSol = board && !top ? board.whales[0] ?? null : null;
+  // The rail shows the whale closest to rekt, any bettable symbol, priced
+  // against ITS symbol's mark (board.marks) — never the SOL mark for a
+  // BTC/ETH whale (2026-12-07 rail bug: a BTC whale's $40,914 liquidation
+  // sat next to a $61.40 SOL mark). Demo whales are SOL, priced off the
+  // SOL mark.
+  const top = board ? closestWhale(board.whales, board.markPrice) : null;
+  const topMark = top ? (board?.marks?.[top.symbol] ?? board?.markPrice ?? null) : null;
   const topDist =
     top !== null
       ? top.distancePct !== undefined
         ? top.distancePct
-        : mark !== null
-          ? distancePct(mark, top.liquidation, top.side)
+        : topMark !== null
+          ? distancePct(topMark, top.liquidation, top.side)
           : null
       : null;
 
@@ -298,7 +301,7 @@ export default function HunterPage() {
                 <ul className="mt-2 space-y-2">
                   {huntResult.positions.map((p) => {
                     const pMark = huntResult.marks[p.symbol] ?? null;
-                    const bettable = p.symbol === "SOL";
+                    const bettable = isBettableSymbol(p.symbol);
                     return (
                       <li key={`${p.venue}-${p.symbol}-${p.entry}`} className="border border-line bg-ink p-3">
                         <div className="flex flex-wrap items-center gap-2">
@@ -339,7 +342,7 @@ export default function HunterPage() {
                               Open Rekt Card
                             </Button>
                           ) : (
-                            <span className="font-mono text-[11px] text-dim">Leaderboard only — market settles on SOL</span>
+                            <span className="font-mono text-[11px] text-dim">Leaderboard only</span>
                           )}
                         </div>
                       </li>
@@ -491,34 +494,24 @@ export default function HunterPage() {
                   </Button>
                 </div>
               )}
-              {board && !top && !topNonSol && <p className="font-mono text-[12px] leading-relaxed text-dim">No whale on the board right now — the hunt found nothing rankable.</p>}
-              {board && !top && topNonSol && (
-                <div role="status">
-                  <p className="font-mono text-[12px] leading-relaxed text-dim">
-                    No SOL whale right now — closest is {topNonSol.symbol} {truncAddress(topNonSol.walletAddress)} on Top Whales.
-                  </p>
-                  <Button size="sm" variant="secondary" onClick={() => router.push("/top-whales")} className="mt-2">
-                    See Top Whales
-                  </Button>
-                </div>
-              )}
+              {board && !top && <p className="font-mono text-[12px] leading-relaxed text-dim">No whale on the board right now — the hunt found nothing rankable.</p>}
               {board && top && railTab === "market" && (
                 <>
                   <p className="font-mono text-[11px] uppercase tracking-wider text-dim">
-                    Closest to rekt · SOL · {top.demo ? "DEMO" : top.venue === "jupiter" ? "LIVE · JUPITER" : "LIVE · PHOENIX"}
+                    Closest to rekt · {top.symbol} · {top.demo ? "DEMO" : top.venue === "jupiter" ? "LIVE · JUPITER" : "LIVE · PHOENIX"}
                   </p>
                   <p className="mt-2 font-mono text-[13px] font-bold text-bone">{truncAddress(top.walletAddress, 6, 6)}</p>
                   <p className="mt-1 font-mono text-[34px] font-bold leading-none">
-                    {mark !== null ? `$${mark.toFixed(2)}` : "—"}
+                    {topMark !== null ? `$${topMark.toFixed(2)}` : "—"}
                   </p>
-                  <p className="mt-1 font-mono text-[11px] text-dim">SOL mark · {snapshotLabel(board.checkedAt)}</p>
+                  <p className="mt-1 font-mono text-[11px] text-dim">{top.symbol} mark · {snapshotLabel(board.checkedAt)}</p>
                   <Sparkline />
                   <div className="mt-4">
-                    <DistanceGauge distancePct={topDist} mark={mark} liquidation={top.liquidation} side={top.side} size="sm" />
+                    <DistanceGauge distancePct={topDist} mark={topMark} liquidation={top.liquidation} side={top.side} size="sm" />
                   </div>
                   <p className="mt-2.5 flex justify-between font-mono text-[11px] text-dim">
                     <span>
-                      Mark <span className="text-bone">{mark !== null ? `$${mark.toFixed(2)}` : "—"}</span>
+                      Mark <span className="text-bone">{topMark !== null ? `$${topMark.toFixed(2)}` : "—"}</span>
                     </span>
                     <span>
                       Liq <span className="text-lava">${top.liquidation.toFixed(2)}</span>

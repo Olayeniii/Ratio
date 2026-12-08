@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
-import { IconLiquidation } from "@/components/icons";
+import { IconKeeper, IconLiquidation } from "@/components/icons";
 
 /**
  * Tools hub — one card per tool that works. No "coming soon" cards, no
@@ -40,6 +40,28 @@ export default function ToolsPage() {
               </CardDescription>
               <span className="mt-3 inline-flex items-center gap-1 font-mono text-[12px] font-bold text-eruption">
                 Open the map <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+              </span>
+            </CardContent>
+          </Card>
+        </Link>
+        <Link href="/tools/resolutions" className="block rounded-xl focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60">
+          <Card className="h-full transition-colors hover:border-eruption/40 hover:bg-panel2">
+            <CardHeader>
+              <span className="flex items-center gap-2">
+                <IconKeeper className="h-5 w-5 text-eruption" aria-hidden />
+                <CardTitle>Resolution Explorer</CardTitle>
+              </span>
+              <Badge tone="live" dot>
+                Live
+              </Badge>
+            </CardHeader>
+            <CardContent>
+              <CardDescription>
+                Every resolved market, verifiable — outcome, liquidation price, window evidence
+                and the resolve tx.
+              </CardDescription>
+              <span className="mt-3 inline-flex items-center gap-1 font-mono text-[12px] font-bold text-eruption">
+                Check the outcomes <ArrowRight className="h-3.5 w-3.5" aria-hidden />
               </span>
             </CardContent>
           </Card>

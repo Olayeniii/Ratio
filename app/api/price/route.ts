@@ -1,21 +1,29 @@
-import { NextResponse } from "next/server";
-import { pushPrice } from "@/lib/pyth";
+import { NextRequest, NextResponse } from "next/server";
+import { getSettlementPrice } from "@/lib/pyth";
+import { SYMBOL_FEEDS, isBettableSymbol, type BettableSymbol } from "@/lib/constants";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** GET /api/price — live SOL/USD from the on-chain Pyth push feed. 503 if stale/missing. */
-export async function GET() {
-  const p = await pushPrice();
+/** GET /api/price?symbol=SOL — live price from the on-chain Pyth push feed for that symbol. 503 if stale/missing. */
+export async function GET(req: NextRequest) {
+  const raw = req.nextUrl.searchParams.get("symbol") ?? "SOL";
+  const upper = raw.toUpperCase();
+  const symbol: BettableSymbol = isBettableSymbol(upper) ? upper : "SOL";
+  const feed = SYMBOL_FEEDS[symbol];
+  const p = await getSettlementPrice(symbol);
   if (!p) {
     return NextResponse.json(
       {
         error:
-          "No fresh Pyth push price available (account 7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE stale or unreachable, max age 60s).",
+          `No fresh Pyth push price available (account ${feed.pushAccount} stale or unreachable, max age 60s).`,
         source: "pyth-push-devnet",
+        symbol: feed.label,
       },
       { status: 503 },
     );
   }
-  return NextResponse.json({ symbol: "SOL/USD", ...p, feedId: "0xef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d" });
+  // `symbol` after the spread: the response keeps the display label
+  // ("SOL/USD"), not the SettlementPrice's bare symbol ("SOL").
+  return NextResponse.json({ ...p, symbol: feed.label, feedId: feed.feedId });
 }

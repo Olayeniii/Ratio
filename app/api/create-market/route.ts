@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { DEFAULT_DEPOSIT_USDC, DEFAULT_INITIAL_PRICE_BPS, EXPLORER_TX, MIN_DURATION_SECS } from "@/lib/constants";
+import { DEFAULT_DEPOSIT_USDC, DEFAULT_INITIAL_PRICE_BPS, EXPLORER_TX, MIN_DURATION_SECS, feedLabelFor, isBettableSymbol } from "@/lib/constants";
 import { deadlineLabel, isValidSolanaAddress, truncAddress } from "@/lib/liquidation";
 import { getMarket, onChainName, saveMarket, whaleMarketName } from "@/lib/markets";
 import { payerClient } from "@/lib/solana";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
-import { verifySolPosition } from "@/lib/verify-position";
+import { verifyPosition } from "@/lib/verify-position";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,16 +35,17 @@ export async function POST(req: NextRequest) {
   if (!isValidSolanaAddress(walletAddress)) {
     return NextResponse.json({ error: "walletAddress must be a valid Solana address" }, { status: 400 });
   }
-  // The market settles on SOL/USD — enforced here, not only in the UI.
-  if (symbol !== "SOL") {
-    return NextResponse.json({ error: "Only SOL positions can be bet on — the market settles on SOL/USD." }, { status: 400 });
+  // The market settles on its own symbol's Pyth feed — enforced here, not
+  // only in the UI. SOL, BTC and ETH are bettable; nothing else is.
+  if (!isBettableSymbol(symbol)) {
+    return NextResponse.json({ error: "Only SOL, BTC, and ETH positions can be bet on — each market settles on its own Pyth feed." }, { status: 400 });
   }
   // Entry / liquidation / side / leverage are read by the SERVER from the
   // venue. Client-sent numbers are ignored (they used to be trusted).
-  const position = await verifySolPosition(walletAddress);
+  const position = await verifyPosition(walletAddress, symbol);
   if (!position) {
     return NextResponse.json(
-      { error: "No open SOL perp position with a liquidation price found for this wallet on Phoenix or Jupiter Perps." },
+      { error: `No open ${symbol} perp position with a liquidation price found for this wallet on Phoenix or Jupiter Perps.` },
       { status: 404 },
     );
   }
@@ -96,7 +97,7 @@ export async function POST(req: NextRequest) {
       liquidation,
       leverage,
       deadline: deadline.toISOString(),
-      feed: "SOL/USD",
+      feed: feedLabelFor(symbol),
       createdAt: new Date().toISOString(),
       txSignature,
       volumeUsdc: 0,

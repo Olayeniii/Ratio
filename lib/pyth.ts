@@ -1,12 +1,15 @@
 /**
- * Settlement price for SOL/USD — on-chain Pyth push ONLY.
+ * Settlement price — on-chain Pyth push ONLY, per symbol.
  *
- * Source: the PriceUpdateV2 account 7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE
- * (feed id 0xef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d,
- * SOL/USD). Verified live 2026-12-07 14:35 UTC: publish time 13s old, price
- * $60.30 — the account is fresh on devnet.
+ * Sources: the PriceUpdateV2 accounts in SYMBOL_FEEDS (lib/constants.ts)
+ * — SOL/USD 7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE, BTC/USD
+ * 4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo, ETH/USD
+ * 42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC — each verified against
+ * its feed id (see constants.ts). A market settles on its own symbol's
+ * feed: SOL markets read SOL/USD, BTC markets BTC/USD, ETH markets ETH/USD.
+ * Never read one symbol's account for another symbol's market.
  *
- * Do NOT confuse it with the old v1 price account
+ * Do NOT confuse the push accounts with the old v1 price account
  * J83w4HKfqxwcq3BEMMkPFSppX3gqekLyLJBexebFVkix, which is stale since
  * 2024-08-30. That account is never read here.
  *
@@ -38,7 +41,7 @@
  */
 import { Connection, PublicKey } from "@solana/web3.js";
 import { getConnection } from "./solana";
-import { SOL_USD_FEED_ID, SOL_USD_PUSH_ACCOUNT } from "./constants";
+import { SYMBOL_FEEDS, SOL_USD_PUSH_ACCOUNT, type BettableSymbol, isBettableSymbol } from "./constants";
 
 export type PriceSource = "pyth-push-devnet";
 
@@ -47,12 +50,18 @@ export interface SettlementPrice {
   source: PriceSource;
   publishTime: number; // unix seconds
   ageSecs: number;
+  symbol: BettableSymbol;
 }
 
 /** Max age of a push publish before the keeper refuses it. */
 export const PUSH_MAX_AGE_SECS = 60;
 
 export const SOL_USD_PUSH_PUBKEY = new PublicKey(SOL_USD_PUSH_ACCOUNT);
+
+/** Push account pubkey for a symbol ("SOL" -> its PriceUpdateV2 account). Unknown symbols fall back to SOL. */
+export function pushPubkeyFor(symbol: string): PublicKey {
+  return new PublicKey(SYMBOL_FEEDS[isBettableSymbol(symbol) ? symbol : "SOL"].pushAccount);
+}
 
 export interface DecodedPush {
   feedId: string;
@@ -86,27 +95,37 @@ export function isFreshPushPrice(publishTimeUnix: number, nowUnix = Math.floor(D
 export const PUBLIC_DEVNET_RPC_URL = "https://api.devnet.solana.com";
 
 /**
- * Single read attempt of the on-chain Pyth push SOL/USD price from one
- * connection. Returns null when the account is missing, the feed id does
- * not match SOL/USD, or the publish is stale (>60s).
+ * Single read attempt of the on-chain Pyth push price for one symbol from
+ * one connection. Returns null when the account is missing, the feed id
+ * does not match the symbol's feed, or the publish is stale (>60s).
  */
-export async function readPushPrice(connection: Connection): Promise<SettlementPrice | null> {
+export async function readPushPrice(
+  connection: Connection,
+  symbol: string = "SOL",
+): Promise<SettlementPrice | null> {
+  const feed = SYMBOL_FEEDS[isBettableSymbol(symbol) ? symbol : "SOL"];
   try {
-    const info = await connection.getAccountInfo(SOL_USD_PUSH_PUBKEY, "confirmed");
+    const info = await connection.getAccountInfo(new PublicKey(feed.pushAccount), "confirmed");
     if (!info) return null;
     const decoded = decodePriceUpdateV2(Buffer.from(info.data));
-    if (!decoded || decoded.feedId.toLowerCase() !== SOL_USD_FEED_ID.toLowerCase()) return null;
+    if (!decoded || decoded.feedId.toLowerCase() !== feed.feedId.toLowerCase()) return null;
     const now = Math.floor(Date.now() / 1000);
     const ageSecs = now - decoded.publishTime;
     if (!isFreshPushPrice(decoded.publishTime, now)) return null;
-    return { price: decoded.price, source: "pyth-push-devnet", publishTime: decoded.publishTime, ageSecs };
+    return {
+      price: decoded.price,
+      source: "pyth-push-devnet",
+      publishTime: decoded.publishTime,
+      ageSecs,
+      symbol: isBettableSymbol(symbol) ? symbol : "SOL",
+    };
   } catch {
     return null;
   }
 }
 
 /**
- * Read the on-chain Pyth push SOL/USD price. Tries the given (or
+ * Read the on-chain Pyth push price for one symbol. Tries the given (or
  * configured) connection first; on null/error, re-reads the SAME account
  * through the public devnet RPC with the SAME 60s freshness gate, so one
  * bad RPC never takes the price down. Still Pyth push only — no Jupiter
@@ -118,15 +137,16 @@ export async function readPushPrice(connection: Connection): Promise<SettlementP
  */
 export async function pushPrice(
   connection: Connection = getConnection(),
+  symbol: string = "SOL",
   fallbackConnection?: Connection,
 ): Promise<SettlementPrice | null> {
-  const primary = await readPushPrice(connection);
+  const primary = await readPushPrice(connection, symbol);
   if (primary) return primary;
   const fallback = fallbackConnection ?? new Connection(PUBLIC_DEVNET_RPC_URL, "confirmed");
-  return readPushPrice(fallback);
+  return readPushPrice(fallback, symbol);
 }
 
-/** Settlement price: push only. Null means "refuse to resolve". */
-export async function getSettlementPrice(): Promise<SettlementPrice | null> {
-  return pushPrice();
+/** Settlement price: push only, for the market's symbol. Null means "refuse to resolve". */
+export async function getSettlementPrice(symbol: string = "SOL"): Promise<SettlementPrice | null> {
+  return pushPrice(getConnection(), symbol);
 }

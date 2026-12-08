@@ -36,9 +36,10 @@ describe("How it works page", () => {
 
   it("states the resolve rule exactly", () => {
     // React escapes the apostrophe as &#x27; in static markup.
-    expect(html).toContain("REKT if SOL hits the whale");
+    expect(html).toContain("REKT if the price hits the whale");
     expect(html).toContain("liquidation price before the deadline, otherwise SURVIVE.");
     expect(html).toContain("Whale closing early changes nothing");
+    expect(html).toContain("SOL, BTC, and ETH markets each settle on their own Pyth feed");
   });
 
   it("is honest about settlement and money", () => {
@@ -47,7 +48,7 @@ describe("How it works page", () => {
     expect(html).toContain("mUSDC");
     expect(html).toContain("no real money");
     expect(html).toContain("Phoenix + Jupiter Perps");
-    expect(html).toContain("Pyth SOL/USD");
+    expect(html).toContain("Pyth push, per symbol");
   });
 
   it("links into the live app", () => {

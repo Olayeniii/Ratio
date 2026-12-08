@@ -5,6 +5,7 @@ import { getMarket } from "@/lib/markets";
 import { marketState } from "@/lib/pm-amm-helpers";
 import { getSettlementPrice } from "@/lib/pyth";
 import { windowPath } from "@/lib/pyth-history";
+import { proSymbolFor } from "@/lib/constants";
 import { isValidPubkey, readClient } from "@/lib/solana";
 
 export const runtime = "nodejs";
@@ -30,8 +31,8 @@ export async function GET(_req: NextRequest, { params }: { params: { marketId: s
   if (!meta.resolved && now.getTime() >= new Date(meta.deadline).getTime() + KEEPER_CUTOFF_MS) {
     try {
       const [path, settlement] = await Promise.all([
-        windowPath(new Date(meta.createdAt), new Date(meta.deadline)),
-        getSettlementPrice().catch(() => null),
+        windowPath(new Date(meta.createdAt), new Date(meta.deadline), proSymbolFor(meta.symbol)),
+        getSettlementPrice(meta.symbol).catch(() => null),
       ]);
       const cutoff = keeperCutoffStatus({
         market: meta,

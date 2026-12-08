@@ -21,9 +21,8 @@
  * (200 per symbol) across SOL, BTC and ETH, prioritises candidate txs by
  * fill size (|quoteQty|, biggest trades first), and resolves authorities +
  * trader state in parallel (bounded concurrency, polite to the public API).
- * SOL whales are selected first — the market settles on SOL only (Pyth
- * SOL/USD) — BTC/ETH whales join the board as a real leaderboard, labelled
- * by market, never bettable.
+ * SOL whales are selected first — SOL, BTC and ETH are all bettable, each
+ * market settling on its own Pyth feed — and the board leads with SOL rows.
  *
  * Caveats (observed live): liquidationPrice is -1 for many positions
  * (unrankable, skipped); hunt yield is low per fill (dedupe + dust
@@ -61,9 +60,11 @@ export interface PhoenixFill {
   quoteQty?: string | number;
 }
 
-/** Markets the hunt scans. SOL is the settlement market (Pyth SOL/USD). */
+/** Markets the hunt scans. SOL is the board's headline mark symbol. */
 export const HUNT_SYMBOLS = ["SOL", "BTC", "ETH"] as const;
-export const SETTLEMENT_SYMBOL = "SOL";
+/** Symbol whose mark headlines the board (markPrice). Settlement is
+ * per-market — each market settles on its own symbol's Pyth feed. */
+export const BOARD_MARK_SYMBOL = "SOL";
 
 /** Pure: biggest trades first — a whale's fills are big; dust is not. */
 export function prioritizeFills(
@@ -115,13 +116,13 @@ export function prioritizeFillsBySymbol(
 
 /**
  * Pure: board order — SOL whales first (closest to rekt), then the other
- * markets (closest to rekt). SOL is the only bettable market: the pm-AMM
- * market settles on SOL, so SOL rows lead the board.
+ * markets (closest to rekt). SOL rows lead the board; BTC/ETH rows follow,
+ * all bettable.
  */
 export function orderBoardWhales(whales: RealPosition[]): RealPosition[] {
   const byDistance = (a: RealPosition, b: RealPosition) => a.distancePct - b.distancePct;
-  const sol = whales.filter((w) => w.symbol === SETTLEMENT_SYMBOL).sort(byDistance);
-  const rest = whales.filter((w) => w.symbol !== SETTLEMENT_SYMBOL).sort(byDistance);
+  const sol = whales.filter((w) => w.symbol === BOARD_MARK_SYMBOL).sort(byDistance);
+  const rest = whales.filter((w) => w.symbol !== BOARD_MARK_SYMBOL).sort(byDistance);
   return [...sol, ...rest];
 }
 
@@ -353,8 +354,8 @@ async function mapWithConcurrency<T, R>(
  * across the hunt symbols (parallel trader-state calls) → ranked.
  *
  * Selection: SOL whales first (up to `wantSol`), then other-market whales
- * (up to `wantOther`) — the market settles on SOL only, so SOL rows lead
- * the board; BTC/ETH rows are a real leaderboard, labelled by market.
+ * (up to `wantOther`) — SOL rows lead the board; BTC/ETH rows follow, all
+ * bettable, each market settling on its own Pyth feed.
  * Display order inside each group is closest to rekt first.
  */
 export async function huntWhales(opts?: {
@@ -384,7 +385,7 @@ export async function huntWhales(opts?: {
     Promise.all(symbols.map((s) => fetchFills(s, fillsPerSymbol))),
   ]);
   const marks = Object.fromEntries(marksEntries);
-  const mark = marks[SETTLEMENT_SYMBOL];
+  const mark = marks[BOARD_MARK_SYMBOL];
 
   const allFills = fillsBySymbol.flat();
   // Biggest trades first PER SYMBOL — a global |quoteQty| sort would let one
@@ -497,8 +498,8 @@ export async function huntWhales(opts?: {
   for (const p of candidates) perSymbol[p.symbol].positions += 1;
 
   const ranked = rankPositions(candidates);
-  const sol = ranked.filter((w) => w.symbol === SETTLEMENT_SYMBOL).slice(0, wantSol);
-  const rest = ranked.filter((w) => w.symbol !== SETTLEMENT_SYMBOL).slice(0, wantOther);
+  const sol = ranked.filter((w) => w.symbol === BOARD_MARK_SYMBOL).slice(0, wantSol);
+  const rest = ranked.filter((w) => w.symbol !== BOARD_MARK_SYMBOL).slice(0, wantOther);
   const whales = orderBoardWhales([...sol, ...rest]);
   // Raw probe, only when lookups threw: one plain fetch getVersion against
   // the same RPC URL, so the live note carries Helius's exact HTTP status

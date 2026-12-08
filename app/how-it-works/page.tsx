@@ -44,14 +44,14 @@ const STEPS = [
   {
     n: "04",
     title: "Resolve",
-    body: "A keeper watches the Pyth SOL/USD price and resolves the market automatically — no manual resolve, no human in the loop. REKT wins if SOL hits the whale's liquidation price before the deadline, otherwise SURVIVE wins.",
+    body: "A keeper watches the Pyth price for the market's symbol and resolves the market automatically — no manual resolve, no human in the loop. REKT wins if the price hits the whale's liquidation price before the deadline, otherwise SURVIVE wins.",
     link: { href: "/stats", label: "See Stats" },
   },
 ];
 
 const REALITY = [
   { label: "Whale data", value: "Phoenix + Jupiter Perps", note: "Real leveraged positions, Solana mainnet" },
-  { label: "Settlement price", value: "Pyth SOL/USD push", note: "On-chain price feed, fresh within seconds" },
+  { label: "Settlement price", value: "Pyth push, per symbol", note: "SOL, BTC, or ETH on-chain price feed, fresh within seconds" },
   { label: "The market", value: "pm-AMM on devnet", note: "Staked in mUSDC — play money, no real cash" },
   { label: "Resolution", value: "Pyth keeper, automatic", note: "Resolves on price, never on opinion" },
 ];
@@ -138,7 +138,7 @@ export default function HowItWorksPage() {
             <CardContent>
               <p className="font-mono text-[24px] font-bold leading-none text-bone">YES</p>
               <p className="mt-2 text-[14px] leading-relaxed text-ash">
-                The whale gets liquidated before the deadline — SOL hits its liquidation price.
+                The whale gets liquidated before the deadline — the price hits its liquidation price.
               </p>
             </CardContent>
           </Card>
@@ -154,7 +154,7 @@ export default function HowItWorksPage() {
             <CardContent>
               <p className="font-mono text-[24px] font-bold leading-none text-bone">NO</p>
               <p className="mt-2 text-[14px] leading-relaxed text-ash">
-                The whale survives to the deadline — SOL never touches its liquidation price.
+                The whale survives to the deadline — the price never touches its liquidation price.
               </p>
             </CardContent>
           </Card>
@@ -163,12 +163,12 @@ export default function HowItWorksPage() {
           <CardContent>
             <p className="font-mono text-[11px] font-bold uppercase tracking-widest text-dim">The resolve rule</p>
             <p className="mt-2 text-[15px] font-bold leading-snug text-bone">
-              REKT if SOL hits the whale&apos;s liquidation price before the deadline, otherwise SURVIVE.
+              REKT if the price hits the whale&apos;s liquidation price before the deadline, otherwise SURVIVE.
             </p>
             <p className="mt-1 text-[14px] leading-relaxed text-ash">
-              Whale closing early changes nothing — the price rule decides. If SOL hit the
+              Whale closing early changes nothing — the price rule decides. If the price hit the
               liquidation price before the deadline, REKT — even if the whale closed early.
-              If it never hit, SURVIVE.
+              If it never hit, SURVIVE. SOL, BTC, and ETH markets each settle on their own Pyth feed.
             </p>
           </CardContent>
         </Card>

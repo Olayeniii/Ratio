@@ -14,7 +14,7 @@ import {
   truncAddress,
 } from "@/lib/liquidation";
 import { parsePositionParams, snapshotLabel } from "@/lib/position";
-import { DEMO_DURATION_SECS } from "@/lib/constants";
+import { DEMO_DURATION_SECS, isBettableSymbol } from "@/lib/constants";
 
 type DeadlineChoice = "friday" | "demo";
 
@@ -64,7 +64,7 @@ function HuntInner() {
     let alive = true;
     const load = async () => {
       try {
-        const res = await fetch("/api/price");
+        const res = await fetch(`/api/price?symbol=${encodeURIComponent(symbol)}`);
         if (!res.ok) throw new Error("price unavailable");
         const j = await res.json();
         if (alive) {
@@ -74,7 +74,7 @@ function HuntInner() {
           setLastTick(new Date());
         }
       } catch {
-        if (alive) setMarkError("Live SOL price unavailable.");
+        if (alive) setMarkError(`Live ${symbol} price unavailable.`);
       }
     };
     load();
@@ -85,7 +85,7 @@ function HuntInner() {
       alive = false;
       clearInterval(t);
     };
-  }, []);
+  }, [symbol]);
 
   const distPct = mark !== null && valid ? distancePct(mark, liq, side) : null;
 
@@ -145,13 +145,13 @@ function HuntInner() {
     );
   }
 
-  // Defense in depth: this card prices off the live SOL mark (Pyth SOL/USD)
-  // and the market settles on SOL. A non-SOL position must never be priced
-  // against the SOL mark here (2026-12-07 rail bug: a BTC whale's $40,914
-  // liquidation shown next to a $61.40 SOL mark). No UI path sends a
-  // non-SOL whale here — BTC/ETH rows are leaderboard-only — but a crafted
-  // link must not produce a nonsense card either.
-  if (symbol !== "SOL") {
+  // Defense in depth: this card prices off the live mark for the
+  // position's own symbol (Pyth {symbol}/USD push feed) and the market
+  // settles on that same feed. A position must never be priced against
+  // another symbol's mark (2026-12-07 rail bug: a BTC whale's $40,914
+  // liquidation shown next to a $61.40 SOL mark). A crafted link with an
+  // unknown symbol must not produce a nonsense card either.
+  if (!isBettableSymbol(symbol)) {
     return (
       <main className="mx-auto w-full max-w-[720px] pt-6">
         <button onClick={() => router.push("/")} className="flex items-center gap-1.5 font-mono text-[12px] text-dim hover:text-bone">
@@ -160,11 +160,11 @@ function HuntInner() {
         <div className="mt-6 border border-line bg-panel p-4" role="alert">
           <p className="flex items-center gap-2 text-[15px] font-bold text-lava">
             <IconHunt className="h-5 w-5" />
-            This Rekt Card only prices SOL.
+            This Rekt Card only prices SOL, BTC, and ETH.
           </p>
           <p className="mt-1 font-mono text-[12px] leading-relaxed text-dim">
-            {truncAddress(wallet)} holds a {symbol} position — {symbol} whales are leaderboard
-            only. The market settles on SOL.
+            {truncAddress(wallet)} holds a {symbol} position — only SOL, BTC, and ETH
+            positions are bettable. Each market settles on its own Pyth feed.
           </p>
           <Button size="md" variant="secondary" onClick={() => router.push("/top-whales")} className="mt-3">
             See Top Whales
@@ -264,7 +264,7 @@ function HuntInner() {
 
             {/* The resolve rule in one line. */}
             <p className="mt-5 border border-line bg-ink px-3 py-2.5 font-mono text-[12px] leading-relaxed">
-              <span className="font-bold text-lava">REKT</span> if SOL hits{" "}
+              <span className="font-bold text-lava">REKT</span> if {symbol} hits{" "}
               <span className="font-bold text-bone">${liq.toFixed(2)}</span>{" "}
               {choice === "demo" ? "in the next 6 minutes" : `before ${deadlineLabel(deadline)}`},{" "}
               otherwise <span className="font-bold text-molten">SURVIVE</span>.

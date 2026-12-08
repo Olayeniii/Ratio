@@ -32,12 +32,23 @@ export interface MarketMeta {
   /** Derived leverage estimate. Omitted when the run never recorded one — never invented. */
   leverage?: number;
   deadline: string; // ISO
-  feed: "SOL/USD";
+  feed: "SOL/USD" | "BTC/USD" | "ETH/USD";
   createdAt: string;
   txSignature?: string;
   volumeUsdc: number;
   trades: number;
-  resolved?: { winner: "yes" | "no"; txSignature: string; price: number; priceSource: string } | null;
+  resolved?: {
+    winner: "yes" | "no";
+    txSignature: string;
+    price: number;
+    priceSource: string;
+    /**
+     * Window low/high the outcome was decided on, when recorded (Pyth Pro
+     * History 1m candles over [createdAt, deadline]). Absent for
+     * push-price-only resolutions — the Explorer never invents it.
+     */
+    window?: { low: number; high: number; source: string } | null;
+  } | null;
   /** Claim tx, when the cycle actually claimed winnings on-chain. */
   claimTxSignature?: string;
   /** True only for the hardcoded verified historical record below — never a live market. */

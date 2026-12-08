@@ -241,8 +241,8 @@ function MarketsList() {
           </span>
         </div>
         <p className="mt-2 max-w-[640px] font-mono text-[12px] leading-relaxed text-dim">
-          One whale, one liquidation price. REKT if SOL hits it before the deadline, otherwise
-          SURVIVE. Settled by Pyth SOL/USD.
+          One whale, one liquidation price. REKT if the price hits it before the deadline, otherwise
+          SURVIVE. Settled by Pyth — each market on its own feed (SOL, BTC, or ETH).
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" onClick={() => router.push("/stats")}>
@@ -431,11 +431,14 @@ function MarketInner() {
     return () => clearInterval(t);
   }, [loadMeta]);
 
+  // Live mark for the MARKET's symbol (not always SOL) — the distance to
+  // liquidation must be priced against the market's own Pyth feed.
+  const metaSymbol = meta?.symbol ?? "SOL";
   useEffect(() => {
     let alive = true;
     const load = async () => {
       try {
-        const res = await fetch("/api/price");
+        const res = await fetch(`/api/price?symbol=${encodeURIComponent(metaSymbol)}`);
         if (!res.ok) return;
         const j = await res.json();
         if (alive) setMark(j.price);
@@ -451,7 +454,7 @@ function MarketInner() {
       alive = false;
       clearInterval(t);
     };
-  }, []);
+  }, [metaSymbol]);
 
   const pollKeeper = useCallback(async () => {
     if (!marketId || document.hidden) return;
@@ -685,7 +688,7 @@ function MarketInner() {
       </header>
 
       {/* Resolve rule — stated exactly, including the early-close case. */}
-      <ResolveRuleCard />
+      <ResolveRuleCard symbol={meta?.symbol ?? "SOL"} />
 
       {/* Keeper cutoff: unresolved 15+ min past deadline, incomplete coverage. */}
       {meta && !meta.resolved && meta.needsManualReview && (
@@ -871,7 +874,7 @@ function MarketInner() {
               {resolved.winner === "yes" ? "RESOLVED — REKT" : "RESOLVED — SURVIVE"}
             </p>
             <p className="mt-1 font-mono text-[12px] leading-relaxed text-dim">
-              SOL/USD ${resolved.price.toFixed(2)} at resolve · source {resolved.priceSource} ·{" "}
+              {meta?.symbol ?? "SOL"}/USD ${resolved.price.toFixed(2)} at resolve · source {resolved.priceSource} ·{" "}
               <a className="text-bone underline" href={`https://solscan.io/tx/${resolved.txSignature}?cluster=devnet`} target="_blank" rel="noreferrer">
                 resolve tx (Solscan devnet)
               </a>

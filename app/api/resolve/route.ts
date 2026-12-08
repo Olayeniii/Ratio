@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
-import { EXPLORER_TX } from "@/lib/constants";
+import { EXPLORER_TX, proSymbolFor } from "@/lib/constants";
 import { evaluateWindowKeeper, keeperCutoffStatus } from "@/lib/keeper";
 import { getMarket, markResolved } from "@/lib/markets";
 import { getSettlementPrice } from "@/lib/pyth";
@@ -16,8 +16,9 @@ export const dynamic = "force-dynamic";
  * tab is hidden). It:
  *  1. refuses before the deadline,
  *  2. refuses if the market has no liquidation price,
- *  3. reads the Pyth price PATH over [createdAt, deadline] (Benchmarks 1m
- *     candles) plus the on-chain push price (only if published before the
+ *  3. reads the Pyth price PATH over [createdAt, deadline] (Pyth Pro
+ *     History 1m candles for the market's symbol) plus the on-chain push
+ *     price for the market's symbol (only if published before the
  *     deadline),
  *  4. resolves REKT if the price touched the liquidation price at any point
  *     in the window, SURVIVE only if the full window is covered with no
@@ -57,18 +58,20 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // Window evidence: Pyth 1m path over [createdAt, deadline] + the on-chain
-  // push price (counted only if published before the deadline). The outcome
-  // is the same no matter who calls this or how long after the deadline.
+  // Window evidence: Pyth 1m path over [createdAt, deadline] for the
+  // market's symbol + the on-chain push price for the market's symbol
+  // (counted only if published before the deadline). The outcome is the
+  // same no matter who calls this or how long after the deadline.
   const [path, settlement] = await Promise.all([
-    windowPath(new Date(meta.createdAt), deadline),
-    getSettlementPrice(),
+    windowPath(new Date(meta.createdAt), deadline, proSymbolFor(meta.symbol)),
+    getSettlementPrice(meta.symbol),
   ]);
   const decision = evaluateWindowKeeper({
     now,
     deadline,
     liquidation: meta.liquidation,
     side: meta.side,
+    symbol: meta.symbol,
     path,
     push: settlement
       ? { price: settlement.price, publishTime: new Date(settlement.publishTime * 1000), source: settlement.source }

@@ -11,11 +11,11 @@
  *
  * The DEMO board below is used ONLY when the real hunt finds zero
  * rankable positions (or errors): fixed wallet-shaped entries whose entry
- * and liquidation prices are computed from the LIVE SOL mark price at
- * request time, so the distance to liquidation is real arithmetic on a
- * live price, but the positions themselves are not real wallets. Every
- * demo card in the UI is labelled DEMO. Nothing here is presented as a
- * real live position.
+ * and liquidation prices are computed from the LIVE mark price for the
+ * requested symbol at request time, so the distance to liquidation is
+ * real arithmetic on a live price, but the positions themselves are not
+ * real wallets. Every demo card in the UI is labelled DEMO. Nothing here
+ * is presented as a real live position.
  */
 import { distanceToLiquidation, liquidationPrice, type Side } from "./liquidation";
 import type { RealPosition } from "./phoenix";
@@ -41,14 +41,41 @@ export type BoardWhale = LiveWhale | DemoWhale;
 
 /**
  * The Hunter right rail's whale: the closest SOL whale, or null.
- * The rail shows the SOL mark next to it, and the market settles on SOL —
- * a BTC/ETH whale must never be displayed against the SOL mark (observed
- * 2026-12-07: a BTC whale's $40,914 liquidation sat next to a $61.40 SOL
- * mark with a 13.7% distance computed against the BTC mark).
+ * Kept for callers that specifically want the SOL rail. The rail itself
+ * now uses closestWhale (any bettable symbol) with that symbol's mark.
  * Generic over the whale shape — callers only need `symbol`.
  */
 export function closestSolWhale<T extends { symbol: string }>(whales: T[]): T | null {
   return whales.find((w) => w.symbol === "SOL") ?? null;
+}
+
+/**
+ * The whale closest to rekt, across bettable symbols: smallest distance
+ * to liquidation. Live whales carry distancePct (computed at board-build
+ * time against their own symbol's mark); demo whales don't, so they fall
+ * back to a distance computed from the board mark (demo whales are SOL,
+ * priced off the SOL mark, so the fallback is correct for them).
+ */
+export function closestWhale<T extends { symbol: string; distancePct?: number; liquidation: number; side: Side }>(
+  whales: T[],
+  markPrice: number | null,
+): T | null {
+  if (whales.length === 0) return null;
+  let best: T | null = null;
+  let bestDist = Infinity;
+  for (const w of whales) {
+    const d =
+      w.distancePct !== undefined
+        ? w.distancePct
+        : markPrice !== null
+          ? distanceToLiquidation(markPrice, w.liquidation, w.side)
+          : Infinity;
+    if (d < bestDist) {
+      bestDist = d;
+      best = w;
+    }
+  }
+  return best;
 }
 
 /**
@@ -74,7 +101,11 @@ export interface JupiterBoardStats {
 
 export interface RealBoard {
   source: "phoenix-live" | "multi-venue-live";
+  /** Headline mark: the SOL mark. Per-symbol marks live in `marks`. */
   markPrice: number;
+  /** Live mark per symbol (SOL/BTC/ETH) from the hunt — the rail and the
+   * Rekt Card price a whale against ITS symbol's mark, never the SOL mark. */
+  marks?: Record<string, number>;
   markSource: "phoenix-mark";
   markNote: string;
   whales: LiveWhale[];
@@ -110,15 +141,17 @@ export function buildRealBoard(
   hunt: RealBoard["hunt"],
   perSymbol: RealBoard["perSymbol"] = {},
   jupiter: JupiterBoardStats | null = null,
+  marks?: Record<string, number>,
 ): RealBoard {
   const multi = jupiter !== null && jupiter.status === "ready" && jupiter.positions > 0;
   return {
     source: multi ? "multi-venue-live" : "phoenix-live",
     markPrice,
+    marks,
     markSource: "phoenix-mark",
     markNote: multi
-      ? "Live open perp positions from Phoenix Rise and Jupiter Perps. Phoenix: paged fills → trader state. Jupiter: on-chain Position accounts, liquidation derived from entry/collateral/size (0.06% close fee; borrow fees excluded — estimate). SOL rows lead — the market settles on SOL only; BTC/ETH rows are a live leaderboard, labelled by market and venue. Ranked closest to rekt first."
-      : "Live open perp positions from Phoenix Rise (paged fills → trader state, SOL + BTC + ETH). Liquidation price is Phoenix's live per-position estimate (it moves with mark/funding; the market snapshots it at creation). SOL rows lead — the market settles on SOL only; BTC/ETH rows are a live leaderboard, labelled by market. Ranked closest to rekt first." +
+      ? "Live open perp positions from Phoenix Rise and Jupiter Perps. Phoenix: paged fills → trader state. Jupiter: on-chain Position accounts, liquidation derived from entry/collateral/size (0.06% close fee; borrow fees excluded — estimate). SOL, BTC, and ETH rows are bettable — each market settles on its own Pyth feed. Ranked closest to rekt first."
+      : "Live open perp positions from Phoenix Rise (paged fills → trader state, SOL + BTC + ETH). Liquidation price is Phoenix's live per-position estimate (it moves with mark/funding; the market snapshots it at creation). SOL, BTC, and ETH rows are bettable — each market settles on its own Pyth feed. Ranked closest to rekt first." +
         (jupiter !== null && jupiter.status === "scanning"
           ? " Jupiter Perps scan still running — board is Phoenix only for now."
           : jupiter !== null && jupiter.status === "unavailable"
@@ -172,12 +205,13 @@ const DEMO_WHALES: Array<{
 export function buildWhaleBoard(
   markPrice: number | null,
   markSource: WhaleBoard["markSource"],
+  symbol: string = "SOL",
 ): WhaleBoard {
   const whales: DemoWhale[] =
     markPrice !== null
       ? DEMO_WHALES.map((w) => ({
           ...w,
-          symbol: "SOL",
+          symbol,
           entry: markPrice,
           liquidation: liquidationPrice(markPrice, w.leverage, w.side),
           demo: true as const,
@@ -196,12 +230,12 @@ export function buildWhaleBoard(
     markSource,
     markNote:
       markSource === "phoenix-mark"
-        ? "Live SOL mark price from Phoenix Rise (perp-api.phoenix.trade). Per-wallet positions ARE retrievable from Phoenix via trader state (see lib/phoenix.ts) — the real hunt simply found no rankable positions right now, so positions below are DEMO."
+        ? `Live ${symbol} mark price from Phoenix Rise (perp-api.phoenix.trade). Per-wallet positions ARE retrievable from Phoenix via trader state (see lib/phoenix.ts) — the real hunt simply found no rankable positions right now, so positions below are DEMO.`
         : markSource === "pyth-push-devnet"
-          ? "Live SOL/USD from the on-chain Pyth push feed (devnet)."
+          ? `Live ${symbol}/USD from the on-chain Pyth push feed (devnet).`
           : markSource === "jupiter-display-only"
             ? "Pyth push unavailable — display price from Jupiter Price v3. Display only, never used for settlement."
-            : "No live SOL price available right now — demo positions cannot be priced.",
+            : `No live ${symbol} price available right now — demo positions cannot be priced.`,
     whales,
     checkedAt: new Date().toISOString(),
   };

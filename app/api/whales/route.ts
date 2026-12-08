@@ -19,9 +19,9 @@ export const maxDuration = 60;
  *  2. getTransaction (mainnet) → first signer = trader authority.
  *  3. GET /v1/trader/state/{authority} → open positions + live
  *     liquidationPrice estimate. GET /v1/market/{SYMBOL}/mark-price → live mark.
- *  4. SOL whales first (market settles on SOL), each group ranked by
- *     distance to liquidation, closest to rekt first; BTC/ETH join as a
- *     live leaderboard, labelled by market.
+ *  4. SOL whales first, each group ranked by
+ *     distance to liquidation, closest to rekt first; SOL, BTC and ETH
+ *     are all bettable, each market settling on its own Pyth feed.
  * No key, no session. There is no Phoenix leaderboard endpoint — the
  * board is Ratio-computed from fills.
  *
@@ -88,6 +88,7 @@ export async function GET() {
           },
           hunt.perSymbol,
           toJupiterStats(jupiter),
+          hunt.marks,
         ),
       );
     }

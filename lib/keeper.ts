@@ -10,6 +10,9 @@
  * The keeper REFUSES — with the exact reason — before the deadline, without
  * a liquidation price, or without a fresh settlement price. It never
  * resolves on a fake, stale, or missing price.
+ *
+ * `symbol` is the market's symbol ("SOL" | "BTC" | "ETH") — the price in
+ * the reason strings is that symbol's Pyth feed. Defaults to SOL.
  */
 export interface KeeperDecision {
   canResolve: boolean;
@@ -25,8 +28,9 @@ export function evaluateKeeper(opts: {
   price: number | null;
   priceSource: string;
   priceAgeSecs?: number | null;
+  symbol?: string;
 }): KeeperDecision {
-  const { now, deadline, liquidation, side, price, priceSource, priceAgeSecs } = opts;
+  const { now, deadline, liquidation, side, price, priceSource, priceAgeSecs, symbol = "SOL" } = opts;
   if (now.getTime() < deadline.getTime()) {
     return {
       canResolve: false,
@@ -63,14 +67,14 @@ export function evaluateKeeper(opts: {
     winner,
     reason:
       winner === "yes"
-        ? `SOL/USD $${price.toFixed(2)} ${cmp} liquidation $${liquidation.toFixed(2)} (${side}) at deadline — REKT (source: ${priceSource}).`
-        : `SOL/USD $${price.toFixed(2)} did not reach liquidation $${liquidation.toFixed(2)} (${side}) by the deadline — SURVIVE (source: ${priceSource}).`,
+        ? `${symbol}/USD $${price.toFixed(2)} ${cmp} liquidation $${liquidation.toFixed(2)} (${side}) at deadline — REKT (source: ${priceSource}).`
+        : `${symbol}/USD $${price.toFixed(2)} did not reach liquidation $${liquidation.toFixed(2)} (${side}) by the deadline — SURVIVE (source: ${priceSource}).`,
   };
 }
 
 /**
  * Window keeper — matches the stated rule exactly:
- *   "REKT if SOL hits the whale's liquidation price before the deadline,
+ *   "REKT if {symbol} hits the whale's liquidation price before the deadline,
  *    otherwise SURVIVE."
  *
  * Evidence, strongest first:
@@ -91,8 +95,9 @@ export function evaluateWindowKeeper(opts: {
   side: "long" | "short";
   path: { low: number; high: number; complete: boolean; source: string } | null;
   push?: { price: number; publishTime: Date; source: string } | null;
+  symbol?: string;
 }): KeeperDecision {
-  const { now, deadline, liquidation, side, path, push } = opts;
+  const { now, deadline, liquidation, side, path, push, symbol = "SOL" } = opts;
   if (now.getTime() < deadline.getTime()) {
     return { canResolve: false, winner: null, reason: `Deadline not reached (ends ${deadline.toISOString()}). Keeper will resolve after the deadline.` };
   }
@@ -108,7 +113,7 @@ export function evaluateWindowKeeper(opts: {
       return {
         canResolve: true,
         winner: "yes",
-        reason: `SOL/USD window ${side === "long" ? "low" : "high"} $${extreme.toFixed(2)} ${cmp} liquidation $${liquidation.toFixed(2)} (${side}) before the deadline — REKT (source: ${path.source}).`,
+        reason: `${symbol}/USD window ${side === "long" ? "low" : "high"} $${extreme.toFixed(2)} ${cmp} liquidation $${liquidation.toFixed(2)} (${side}) before the deadline — REKT (source: ${path.source}).`,
       };
     }
   }
@@ -124,7 +129,7 @@ export function evaluateWindowKeeper(opts: {
     return {
       canResolve: true,
       winner: "no",
-      reason: `SOL/USD never reached liquidation $${liquidation.toFixed(2)} (${side}) before the deadline — window ${side === "long" ? "low" : "high"} was $${extreme.toFixed(2)} — SURVIVE (source: ${path.source}).`,
+      reason: `${symbol}/USD never reached liquidation $${liquidation.toFixed(2)} (${side}) before the deadline — window ${side === "long" ? "low" : "high"} was $${extreme.toFixed(2)} — SURVIVE (source: ${path.source}).`,
     };
   }
   return {

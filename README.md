@@ -105,9 +105,11 @@ installed (`~/workspace/custom-skills/logo-design-director/`).
 
 **Resolve rule (stated on the market page, exactly):**
 
-> REKT if SOL hits the whale's liquidation price before the deadline, otherwise SURVIVE.
+> REKT if the price hits the whale's liquidation price before the deadline, otherwise SURVIVE.
 
-> If the whale closes early, the price rule still decides: if SOL hit the liquidation price before the deadline, REKT — even if the whale closed early. If it never hit, SURVIVE.
+> If the whale closes early, the price rule still decides: if the price hit the liquidation price before the deadline, REKT — even if the whale closed early. If it never hit, SURVIVE.
+
+**Bettable symbols: SOL, BTC, ETH.** Each market settles on its own Pyth feed — SOL markets on SOL/USD, BTC on BTC/USD, ETH on ETH/USD (on-chain Pyth push accounts + Pyth Pro History candles per symbol). BTC/ETH betting is wired in code and tests; a live BTC or ETH market cycle has not been run yet — do not claim it is proven live until one is.
 
 **Auto-resolve, no button.** There is deliberately no manual resolve button
 anywhere. After a trade, the page counts down 5s ("Pyth Keeper Polling
@@ -118,8 +120,8 @@ exact reason, before the deadline, without a liquidation price, or without
 usable window evidence.
 
 **Window resolution — the whole window decides, not one price.** The
-keeper reads the Pyth Pro History one-minute SOL/USD candles over
-[createdAt, deadline] (`lib/pyth-history.ts`, `fixed_rate@200ms` channel,
+keeper reads the Pyth Pro History one-minute candles for the market's
+symbol over [createdAt, deadline] (`lib/pyth-history.ts`, `fixed_rate@200ms` channel,
 Bearer `PYTH_PRO_API_KEY`, server-side only). Any touch of the
 liquidation price in the window resolves REKT (window low for a long,
 high for a short) — a wick to the liq on Wednesday still counts on
@@ -131,7 +133,7 @@ surfaces "unresolved, needs manual review" — still unresolved, never
 auto-resolved (`lib/keeper.ts`).
 
 **Settlement is a price proxy, not the liquidation event itself.** The
-market settles on SOL crossing the liquidation price snapshot taken at
+market settles on its symbol's price crossing the liquidation price snapshot taken at
 market creation. The whale can close, add collateral, or reverse before
 the deadline, and Phoenix's live liquidation estimate moves. After a
 resolve, the plan is a post-hoc reality check against Phoenix

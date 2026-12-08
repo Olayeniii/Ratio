@@ -227,7 +227,7 @@ describe("Pyth push PriceUpdateV2 decoding", () => {
     const now = Math.floor(Date.now() / 1000);
     const primary = mockConn(freshBlob(now));
     const fallback = mockConn(freshBlob(now));
-    const p = await pushPrice(primary, fallback);
+    const p = await pushPrice(primary, "SOL", fallback);
     expect(p).not.toBeNull();
     expect(p!.price).toBeCloseTo(60.29504641, 6);
     expect(p!.source).toBe("pyth-push-devnet");
@@ -238,7 +238,7 @@ describe("Pyth push PriceUpdateV2 decoding", () => {
     const now = Math.floor(Date.now() / 1000);
     const primary = mockConn(new Error("fetch failed"));
     const fallback = mockConn(freshBlob(now));
-    const p = await pushPrice(primary, fallback);
+    const p = await pushPrice(primary, "SOL", fallback);
     expect(p).not.toBeNull();
     expect(p!.price).toBeCloseTo(60.29504641, 6);
     expect(fallback.calls()).toBe(1);
@@ -248,7 +248,7 @@ describe("Pyth push PriceUpdateV2 decoding", () => {
     const now = Math.floor(Date.now() / 1000);
     const primary = mockConn(freshBlob(now - 120)); // 120s old
     const fallback = mockConn(freshBlob(now));
-    const p = await pushPrice(primary, fallback);
+    const p = await pushPrice(primary, "SOL", fallback);
     expect(p).not.toBeNull();
     expect(p!.ageSecs).toBeLessThanOrEqual(60);
   });
@@ -256,7 +256,7 @@ describe("Pyth push PriceUpdateV2 decoding", () => {
   it("both endpoints fail → null (honest 503, never a fabricated price)", async () => {
     const primary = mockConn(new Error("fetch failed"));
     const fallback = mockConn(new Error("fetch failed"));
-    const p = await pushPrice(primary, fallback);
+    const p = await pushPrice(primary, "SOL", fallback);
     expect(p).toBeNull();
   });
 });

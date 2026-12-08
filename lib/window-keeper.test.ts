@@ -48,6 +48,11 @@ describe("window keeper — 'hits before the deadline'", () => {
     const d = evaluateWindowKeeper({ ...base, side: "short", liquidation: 200, path: path(150, 201) });
     expect(d.winner).toBe("yes");
   });
+  it("names the market's symbol in a BTC window decision", () => {
+    const d = evaluateWindowKeeper({ ...base, liquidation: 40000, symbol: "BTC", path: path(39500, 48000) });
+    expect(d.winner).toBe("yes");
+    expect(d.reason).toMatch(/^BTC\/USD window low/);
+  });
 });
 
 describe("reduceCandles", () => {
