@@ -772,13 +772,13 @@ function MarketInner() {
         <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
           1-click bet · 5 mUSDC · no wallet install, no popups.
         </p>
-        <div className="mt-3 flex gap-2">
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
           <Button
             size="lg"
             onClick={oneClickBet}
             disabled={trading || traction || !!resolved}
             loading={trading}
-            className="flex-1"
+            className="w-full sm:flex-1"
           >
             {trading ? "Betting…" : `1-Click Bet ${tradeSide === "yes" ? "REKT" : "SURVIVE"} · 5 mUSDC`}
           </Button>
@@ -788,7 +788,7 @@ function MarketInner() {
             onClick={simulateTraction}
             disabled={trading || traction || !!resolved}
             loading={traction}
-            className="flex-1"
+            className="w-full sm:flex-1"
           >
             {traction ? "Trading…" : (
               <span className="flex items-center gap-2">

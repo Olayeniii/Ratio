@@ -62,25 +62,27 @@ export function IconHunt(props: IconProps) {
 }
 
 /**
- * Liquidation — the price line crashes down through the floor line,
- * which breaks where the price crosses it. The mark is the breach.
+ * Liquidation — a bold arrow crashes straight down through the floor,
+ * which is broken where the arrow passes. The breach is the point:
+ * the price did not stop at the floor, it went through it.
+ * Redrawn 2026-12-08: the old crash-line was too thin to read at 16px.
  */
 export function IconLiquidation(props: IconProps) {
   return (
     <Base {...props} label="Liquidation">
-      <path d="M3 18h8M15.5 18H21" />
-      <path d="M5 4l4 4 4 4 4.5 8" />
-      <path d="M17.5 20l-2.6-.6M17.5 20l-.4-2.6" />
+      <path d="M3 18h6M15 18h6" />
+      <path d="M12 3v10" />
+      <path d="M8 13l4 6 4-6" />
     </Base>
   );
 }
 
-/** Survive — the price line dips, holds, and lifts off, above the floor. */
+/** Survive — the price dips to the floor, touches it, and springs back up. */
 export function IconSurvive(props: IconProps) {
   return (
     <Base {...props} label="Survive">
       <path d="M3 19h18" />
-      <path d="M4 8l4 4 4 2 4 0 4-3" />
+      <path d="M4 5l5 10 3 4 3-4 5-10" />
     </Base>
   );
 }
