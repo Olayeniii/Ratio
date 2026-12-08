@@ -101,6 +101,17 @@ const KV_OPEN_SET = "markets:open";
 const kvKey = (marketId: string) => `market:${marketId}`;
 
 /**
+ * Open markets whose `markets:open` set membership was lost (KV writes fail
+ * silently via kvSafe, so a set write can drop while the market hash survives).
+ * listMarkets() re-fetches these by hash and re-adds them to the set, so the
+ * Floor never loses an open market. Keep this list to live open markets only;
+ * remove an id once its market resolves or expires.
+ */
+const KNOWN_OPEN_MARKET_IDS = [
+  "71a5XxMpbWGwhD9o6jiieWi8KrLo93kVRHc6TRR45TSC", // CPNB SOL short, ends Dec 11 20:00 UTC
+];
+
+/**
  * KV connection, from either env var pair. Vercel KV (legacy) sets
  * KV_REST_API_URL / KV_REST_API_TOKEN; an Upstash Redis store created
  * via the Vercel Marketplace sets UPSTASH_REDIS_REST_URL /
@@ -231,6 +242,19 @@ export async function listMarkets(): Promise<MarketMeta[]> {
         byId.set(m.marketId, m);
         store.set(m.marketId, m);
       }
+    }
+  }
+  // Self-heal: re-fetch known open markets whose set membership was lost.
+  // Their hashes survive in KV even when the SADD dropped, so the Floor
+  // recovers them and re-adds them to the set for next time.
+  for (const id of KNOWN_OPEN_MARKET_IDS) {
+    if (byId.has(id)) continue;
+    const value = await kvSafe((client) => client.get(kvKey(id)));
+    const m = parseStored(value);
+    if (m && !m.resolved) {
+      byId.set(m.marketId, m);
+      store.set(m.marketId, m);
+      await kvSafe((client) => client.sadd(KV_OPEN_SET, id));
     }
   }
   return [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
