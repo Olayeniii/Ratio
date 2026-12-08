@@ -6,6 +6,13 @@
   --ink: #101010;
   --panel: #211411;
   --line: #3A1B17;
+  /* Local font stacks (2026-12-08): Inter and Outfit were removed from
+     next/font/google after the Vercel build failed loading them. These
+     variables keep the same names so all existing styling is unchanged;
+     the stacks prefer the named font when installed locally, then fall
+     back to system sans. */
+  --font-inter: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-outfit: "Outfit", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   /* Flat colours only — no explicit gradients (Esta 2026-12-07 16:43).
      Lava #C93620 / Magma #F04D2B are flat accents, Amber #FFAD45
      flat for live/highlights, on Obsidian/Charcoal. A tonal step between
