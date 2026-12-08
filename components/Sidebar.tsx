@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, BookOpen, FileText, ListOrdered } from "lucide-react";
+import { BarChart3, BookOpen, FileText, ListOrdered, Wrench } from "lucide-react";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -19,9 +19,8 @@ import { readSidebarCollapsed, writeSidebarCollapsed } from "@/lib/sidebar";
  * never actually landed as readable. Reference: ~230px rail, 52px nav
  * rows, 16px semibold labels, 22px icons, big logo lockup, generous
  * padding. Hunter / Top Whales / Betting Floor / Position Reports /
- * Stats are real routes; Tools is
- * greyed out for later (same convention as DESK's Watchlist + Activity).
- * No fake wallet address, no invented counts. No whale tail anywhere.)
+ * Stats / Tools are real routes. No fake wallet address, no invented
+ * counts. No whale tail anywhere.)
  *
  * Collapse (Esta 2026-12-07 20:11): a quiet toggle at the bottom shrinks
  * the rail to an icons-only 72px strip. The choice persists in
@@ -41,6 +40,7 @@ const NAV = [
   { href: "/market", label: "Betting Floor", icon: IconLiquidation },
   { href: "/hunt", label: "Position Reports", icon: FileText },
   { href: "/stats", label: "Stats", icon: BarChart3 },
+  { href: "/tools", label: "Tools", icon: Wrench },
   { href: "/how-it-works", label: "How it works", icon: BookOpen },
 ];
 
@@ -94,8 +94,9 @@ export default function Sidebar() {
         {NAV.map(({ href, label, icon: Icon }) => {
           // Top Whales is its own route now (/top-whales), not an anchor on
           // Hunter (Esta 2026-12-07 17:53). Each item is active only on its
-          // own route; Hunter is active only on "/".
-          const active = pathname === href;
+          // own route; Hunter is active only on "/". Tools stays active on
+          // its sub-routes (/tools/liq-map).
+          const active = pathname === href || (href === "/tools" && pathname.startsWith("/tools/"));
           return (
             <Link
               key={href}

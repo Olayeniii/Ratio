@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, FileText, ListOrdered } from "lucide-react";
+import { BarChart3, FileText, ListOrdered, Wrench } from "lucide-react";
 import { IconHunt, IconLiquidation } from "@/components/icons";
 
 /**
@@ -21,7 +21,7 @@ import { IconHunt, IconLiquidation } from "@/components/icons";
  * → "Leaderboard", "Betting Floor" → "Floor", "Position Reports" →
  * "Reports"); the full name stays in each tab's aria-label. Content
  * bottom padding lives in app/layout.tsx (pb-24 below md) so the fixed
- * bar never covers the footer.
+ * bar never covers the footer. Tools joined as a sixth tab 2026-12-08.
  */
 
 const TABS = [
@@ -30,6 +30,7 @@ const TABS = [
   { href: "/market", label: "Betting Floor", shortLabel: "Floor", icon: IconLiquidation },
   { href: "/hunt", label: "Position Reports", shortLabel: "Reports", icon: FileText },
   { href: "/stats", label: "Stats", shortLabel: "Stats", icon: BarChart3 },
+  { href: "/tools", label: "Tools", shortLabel: "Tools", icon: Wrench },
 ];
 
 export default function MobileNav() {
@@ -40,9 +41,9 @@ export default function MobileNav() {
       className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-ink md:hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      <div className="grid grid-cols-5">
+      <div className="grid grid-cols-6">
         {TABS.map(({ href, label, shortLabel, icon: Icon }) => {
-          const active = pathname === href;
+          const active = pathname === href || (href === "/tools" && pathname.startsWith("/tools/"));
           return (
             <Link
               key={href}
