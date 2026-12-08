@@ -13,6 +13,7 @@
      back to system sans. */
   --font-inter: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-outfit: "Outfit", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-grotesk: "Space Grotesk", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   /* Flat colours only — no explicit gradients (Esta 2026-12-07 16:43).
      Lava #C93620 / Magma #F04D2B are flat accents, Amber #FFAD45
      flat for live/highlights, on Obsidian/Charcoal. A tonal step between

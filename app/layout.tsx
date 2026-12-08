@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import Sidebar from "@/components/Sidebar";
 import TopBar from "@/components/TopBar";
@@ -10,16 +9,16 @@ import RatioWalletProvider from "@/components/WalletProvider";
 /**
  * Volcanic type direction (reviewer, Esta 2026-12-07): bold, modern,
  * slightly aggressive type to hold up against the high-contrast heat.
- * Space Grotesk stays self-hosted via next/font/google. Inter and Outfit
- * were removed 2026-12-08 after the Vercel build failed inside
- * next/font/google loading them ("Cannot read properties of null
- * (reading '1')"); their --font-inter / --font-outfit variables are now
- * local system stacks defined in globals.css, so existing styling is
- * unchanged. Headings/brand/CTAs → Outfit stack; body/UI/tables → Inter
- * stack; accent/numbers (prices, distances, rankings) → Space Grotesk.
- * Heavy weights on headings (700–900); no thin or decorative serifs.
+ * All three fonts are now local system stacks defined in globals.css.
+ * Inter and Outfit were removed 2026-12-08 after the Vercel build failed
+ * inside next/font/google loading them; Space Grotesk followed 2026-12-08
+ * after the same failure hit it on a rebuild — next/font/google fetches
+ * from Google Fonts at build time and that fetch is unreliable here, so
+ * no font is loaded through it any more. Headings/brand/CTAs → Outfit
+ * stack; body/UI/tables → Inter stack; accent/numbers (prices, distances,
+ * rankings) → Grotesk stack. Heavy weights on headings (700–900); no thin
+ * or decorative serifs.
  */
-const grotesk = Space_Grotesk({ subsets: ["latin"], weight: ["500", "600", "700"], variable: "--font-grotesk", display: "swap" });
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://ratio.iyforge.xyz"),
@@ -66,7 +65,7 @@ export const metadata: Metadata = {
  */
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${grotesk.variable}`}>
+    <html lang="en">
       <body>
         <RatioWalletProvider>
           <div className="flex min-h-screen bg-ink text-bone">

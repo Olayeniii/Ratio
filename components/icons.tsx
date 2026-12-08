@@ -62,27 +62,32 @@ export function IconHunt(props: IconProps) {
 }
 
 /**
- * Liquidation — a bold arrow crashes straight down through the floor,
- * which is broken where the arrow passes. The breach is the point:
- * the price did not stop at the floor, it went through it.
- * Redrawn 2026-12-08: the old crash-line was too thin to read at 16px.
+ * Liquidation — the position got burned: a flame. REKT is not "price
+ * went down", it is the leveraged position being destroyed at the
+ * liquidation price. The flame is the burn, and it fits the Volcanic
+ * brand (lava/fire is the destruction accent). Redrawn 2026-12-08:
+ * the down-arrow-through-floor read as generic "fall", not liquidation.
  */
 export function IconLiquidation(props: IconProps) {
   return (
     <Base {...props} label="Liquidation">
-      <path d="M3 18h6M15 18h6" />
-      <path d="M12 3v10" />
-      <path d="M8 13l4 6 4-6" />
+      <path d="M12 2.5c1.8 2.6 4.8 4.6 4.8 8.3a4.8 4.8 0 0 1-9.6 0c0-1.9.9-3.3 1.9-4.7.1 1.3.6 2.2 1.4 2.9.3-2 .7-4.4 1.5-6.5Z" />
     </Base>
   );
 }
 
-/** Survive — the price dips to the floor, touches it, and springs back up. */
+/**
+ * Survive — the position held: a shield with a check. SURVIVE is not
+ * "price went up", it is the leveraged position enduring past the
+ * deadline without being liquidated. The shield is the hold, the check
+ * is that it made it. Redrawn 2026-12-08: the bounce line read as
+ * generic "rise", not survival.
+ */
 export function IconSurvive(props: IconProps) {
   return (
     <Base {...props} label="Survive">
-      <path d="M3 19h18" />
-      <path d="M4 5l5 10 3 4 3-4 5-10" />
+      <path d="M12 2.8 19 5.6v5.2c0 4.9-3.2 8.1-7 10.4-3.8-2.3-7-5.5-7-10.4V5.6L12 2.8Z" />
+      <path d="M8.8 11.8l2.2 2.2 4.2-4.4" />
     </Base>
   );
 }
