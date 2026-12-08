@@ -205,7 +205,7 @@ export default function HowItWorksPage() {
                 The betting market runs on Solana devnet, staked in mUSDC from the faucet — play
                 money, never real cash. Anyone can try it with zero risk. The 1-click burner
                 trade is the demo path; connecting Phantom or Solflare signs the bet yourself.
-                Connected wallets with no mUSDC get 1,000 free from the “Get mUSDC” button on the market page.
+                Connected wallets with no mUSDC get 10 mUSDC + 0.01 SOL for fees free from the “Get mUSDC” button on the market page.
               </p>
             </CardContent>
           </Card>

@@ -13,17 +13,18 @@ import { claimMusdc } from "@/lib/faucet";
  * who connect a wallet with no mUSDC could not test anything — the
  * faucet was only mentioned in How it works. This is the connected-
  * wallet equivalent of the burner's automatic faucet claim: one click,
- * 1,000 mUSDC from the shared pm-AMM faucet (1/hour per wallet, daily
- * global cap). Hidden entirely when no wallet is connected. The
- * faucet's own refusal (hourly limit, daily cap) is shown verbatim.
- * Flat Volcanic, narrow, sized to content.
+ * 10 mUSDC + a 0.01 SOL fee top-up from Ratio's own faucet wallet
+ * (the shared pm-AMM faucet is down since 2026-12-08). 1 claim per
+ * wallet per day, 100 mUSDC/day total. Hidden entirely when no wallet
+ * is connected. A refusal (already claimed, daily cap) is shown
+ * verbatim. Flat Volcanic, narrow, sized to content.
  */
 export default function GetMusdcButton() {
   const { publicKey, connected } = useWallet();
   const { connection } = useConnection();
   const [balance, setBalance] = useState<number | null>(null);
   const [claiming, setClaiming] = useState(false);
-  const [claimed, setClaimed] = useState(false);
+  const [claimed, setClaimed] = useState<{ amountUsdc: number; solTopUpLamports?: number } | null>(null);
   const [claimError, setClaimError] = useState<string | null>(null);
 
   const refreshBalance = useCallback(async () => {
@@ -47,14 +48,14 @@ export default function GetMusdcButton() {
   async function onClaim() {
     setClaiming(true);
     setClaimError(null);
-    setClaimed(false);
+    setClaimed(null);
     const result = await claimMusdc(publicKey!.toBase58());
     setClaiming(false);
     if (!result.ok) {
       setClaimError(result.error);
       return;
     }
-    setClaimed(true);
+    setClaimed({ amountUsdc: result.amountUsdc, solTopUpLamports: result.solTopUpLamports });
     // The faucet tx needs a moment to land — refetch so the balance shown is real.
     window.setTimeout(() => void refreshBalance(), 1500);
   }
@@ -72,12 +73,13 @@ export default function GetMusdcButton() {
       </p>
       <div className="mt-2.5">
         <Button size="sm" variant="secondary" onClick={onClaim} loading={claiming} disabled={claiming}>
-          {claiming ? "Claiming…" : "Get mUSDC · 1,000 free"}
+          {claiming ? "Claiming…" : "Get mUSDC · 10 free"}
         </Button>
       </div>
       {claimed && (
         <p role="status" className="mt-2 font-mono text-[11px] leading-relaxed text-molten">
-          1,000 mUSDC claimed — play money from the faucet, 1 claim per hour.
+          {claimed.amountUsdc} mUSDC claimed
+          {claimed.solTopUpLamports ? " + 0.01 SOL for fees" : ""} — play money from the faucet, 1 claim per day.
         </p>
       )}
       {claimError && (
@@ -86,7 +88,7 @@ export default function GetMusdcButton() {
         </p>
       )}
       <p className="mt-1.5 font-mono text-[10px] leading-relaxed text-dim">
-        Faucet: 1,000 mUSDC per claim, 1 per hour per wallet. It gives mUSDC only — no SOL.
+        Faucet: 10 mUSDC + 0.01 SOL for fees per claim, 1 per day per wallet.
       </p>
     </div>
   );

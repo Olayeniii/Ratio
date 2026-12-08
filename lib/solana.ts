@@ -22,7 +22,9 @@ import {
 import { AnchorProvider, Wallet } from "@anchor-lang/core";
 import { PmAmmClient } from "@pm-amm/sdk";
 import bs58 from "bs58";
-import { FAUCET_URL, PROGRAM_ID, RPC_URL, USDC_MINT } from "./constants";
+import { FAUCET_CLAIM_USDC_RAW, PROGRAM_ID, RPC_URL, USDC_MINT } from "./constants";
+
+export { FAUCET_CLAIM_USDC_RAW };
 
 export function getConnection(): Connection {
   return new Connection(RPC_URL, "confirmed");
@@ -76,17 +78,6 @@ export function readClient(): { client: PmAmmClient; connection: Connection } {
   const provider = new AnchorProvider(connection, new Wallet(Keypair.generate()), { commitment: "confirmed" });
   const client = PmAmmClient.fromProvider(provider, PROGRAM_ID, USDC_MINT);
   return { client, connection };
-}
-
-export async function fundViaFaucet(pubkey: string): Promise<{ ok: boolean; signature?: string; error?: string; status?: number }> {
-  const res = await fetch(FAUCET_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ wallet: pubkey }),
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) return { ok: false, error: body?.error || `Faucet returned ${res.status}`, status: res.status };
-  return { ok: true, signature: body.signature as string | undefined, status: res.status };
 }
 
 /**
@@ -203,6 +194,66 @@ export async function topUpBurnerUsdc(
   try {
     const signature = await sendAndConfirmTransaction(connection, tx, [from], { commitment: "confirmed" });
     return { status: "topped-up", signature };
+  } catch (e) {
+    return { status: "error", error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Connected-wallet faucet claim. The shared pm-AMM faucet is down
+ * (402 DEPLOYMENT_DISABLED since 2026-12-08), so /api/faucet sends
+ * from Ratio's own dedicated faucet wallet instead: 10 mUSDC + a
+ * 0.01 SOL fee top-up, so a tester with a fresh wallet can bet
+ * without hunting for devnet SOL first. The SOL is only sent when the
+ * recipient is below the 0.01 SOL floor — a wallet that already has
+ * SOL does not need it, and the faucet wallet's SOL is funded by
+ * Esta. The mUSDC and SOL move in one transaction, so they succeed
+ * or fail together. Never throws — a failure is returned as
+ * { status: "error" } so the caller can map it to 503 (faucet wallet
+ * missing) or 502 (transfer failed).
+ */
+export const FAUCET_CLAIM_SOL_LAMPORTS = Math.round(0.01 * LAMPORTS_PER_SOL);
+
+export type FaucetClaimTransferResult =
+  | { status: "sent"; signature: string; solTopUpLamports: number }
+  | { status: "error"; error: string; code?: string };
+
+export async function sendUsdcFromFaucet(
+  connection: Connection,
+  recipient: PublicKey,
+  amountRaw: number = FAUCET_CLAIM_USDC_RAW,
+  faucetWallet?: Keypair | null,
+): Promise<FaucetClaimTransferResult> {
+  const from = faucetWallet === undefined ? loadFaucetWallet() : faucetWallet;
+  if (!from) {
+    return {
+      status: "error",
+      error: "devnet faucet wallet not configured — set FAUCET_SECRET_KEY in .env.local",
+      code: "FAUCET_NOT_CONFIGURED",
+    };
+  }
+  const fromAta = await getAssociatedTokenAddress(USDC_MINT, from.publicKey);
+  const toAta = await getAssociatedTokenAddress(USDC_MINT, recipient);
+  const instructions = [];
+  const toAccount = await connection.getAccountInfo(toAta).catch(() => null);
+  if (!toAccount) {
+    instructions.push(
+      createAssociatedTokenAccountInstruction(from.publicKey, toAta, recipient, USDC_MINT),
+    );
+  }
+  instructions.push(createTransferInstruction(fromAta, toAta, from.publicKey, amountRaw));
+  let solTopUpLamports = 0;
+  const solBalance = await connection.getBalance(recipient).catch(() => 0);
+  if (solBalance < FAUCET_CLAIM_SOL_LAMPORTS) {
+    instructions.push(
+      SystemProgram.transfer({ fromPubkey: from.publicKey, toPubkey: recipient, lamports: FAUCET_CLAIM_SOL_LAMPORTS }),
+    );
+    solTopUpLamports = FAUCET_CLAIM_SOL_LAMPORTS;
+  }
+  const tx = new Transaction().add(...instructions);
+  try {
+    const signature = await sendAndConfirmTransaction(connection, tx, [from], { commitment: "confirmed" });
+    return { status: "sent", signature, solTopUpLamports };
   } catch (e) {
     return { status: "error", error: e instanceof Error ? e.message : String(e) };
   }

@@ -84,7 +84,7 @@ npm test && npm run build
 | `MAINNET_RPC_URL` | Mainnet RPC for read-only hunt lookups and the Jupiter Perps scan. Falls back to public mainnet. |
 | `PREDICT_PROGRAM_ID` | pm-AMM program id (default `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`) |
 | `PAYER_SECRET_KEY` | Devnet payer keypair (base58 or JSON array) that creates and resolves markets. If unset, `POST /api/create-market` returns 503 — never a fake market. |
-| `FAUCET_SECRET_KEY` | Devnet faucet wallet keypair that funds demo burners with mUSDC. If unset, burner trades return 503. |
+| `FAUCET_SECRET_KEY` | Devnet faucet wallet keypair that funds demo burners and connected-wallet faucet claims (10 mUSDC + 0.01 SOL) with mUSDC. If unset, burner trades and faucet claims return 503. |
 | `PYTH_PRO_API_KEY` | Pyth Pro API key (server-side only) for window candles used by the keeper. |
 
 Never commit real keys. `.env.local` is gitignored.

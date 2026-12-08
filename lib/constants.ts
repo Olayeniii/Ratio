@@ -15,6 +15,11 @@ export const DEFAULT_INITIAL_PRICE_BPS = 5000;
 /** Demo trade size: 5 mUSDC. Trades are mUSDC-denominated, never SOL. */
 export const DEMO_TRADE_USDC = 5;
 /**
+ * Connected-wallet faucet claim: 10 mUSDC, raw (6 dp). One claim per
+ * wallet per 24 h, 100 mUSDC/day total (see lib/faucet-claims.ts).
+ */
+export const FAUCET_CLAIM_USDC_RAW = 10_000_000;
+/**
  * The labelled demo whale used as the example address wherever a wallet is
  * needed but no real wallet is available (the what-if simulator's stand-in
  * subject). It is a valid 32-byte base58 address (Whale 01 in the demo

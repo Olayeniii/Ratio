@@ -15,8 +15,8 @@ import { createClient } from "@vercel/kv";
 export interface KvStore {
   get(key: string): Promise<unknown>;
   /** Returns "OK" when the write landed, null when an NX write was refused.
-   * Options are exactly the lease shape (both fields always present). */
-  set(key: string, value: string, opts?: { ex: number; nx: true }): Promise<unknown>;
+   * Options are a lease shape — either field may be present on its own. */
+  set(key: string, value: string, opts?: { ex?: number; nx?: true }): Promise<unknown>;
   del(key: string): Promise<unknown>;
 }
 
@@ -36,8 +36,18 @@ export function getKvStore(): KvStore | null {
   const client = createClient({ url, token });
   return {
     get: (key) => client.get(key),
-    set: (key, value, opts) =>
-      opts ? client.set(key, value, opts) : client.set(key, value),
+    // @vercel/kv's set overloads accept exactly one option shape at a
+    // time, so normalize before passing — an object with possibly
+    // undefined fields does not match any overload.
+    set: (key, value, opts) => {
+      if (!opts) return client.set(key, value);
+      if (opts.nx !== undefined && opts.ex !== undefined) {
+        return client.set(key, value, { nx: true, ex: opts.ex });
+      }
+      if (opts.nx !== undefined) return client.set(key, value, { nx: true });
+      if (opts.ex !== undefined) return client.set(key, value, { ex: opts.ex });
+      return client.set(key, value);
+    },
     del: (key) => client.del(key),
   };
 }

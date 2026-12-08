@@ -19,6 +19,9 @@ import {
   BURNER_MIN_SOL_LAMPORTS,
   BURNER_TOPUP_LAMPORTS,
   BURNER_USDC_RAW,
+  FAUCET_CLAIM_SOL_LAMPORTS,
+  FAUCET_CLAIM_USDC_RAW,
+  sendUsdcFromFaucet,
   topUpBurnerSol,
   topUpBurnerUsdc,
 } from "./solana";
@@ -277,6 +280,112 @@ describe("topUpBurnerUsdc", () => {
       burnerAtaExists: false,
     });
     const result = await topUpBurnerUsdc(connection, burner, faucetWallet);
+
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.error).toContain("insufficient funds");
+      expect(result.code).toBeUndefined();
+    }
+    expect(calls.sendTransaction).toHaveLength(1);
+  });
+});
+
+/**
+ * Connected-wallet faucet claim (2026-12-09): the shared pm-AMM faucet
+ * is down (402 DEPLOYMENT_DISABLED), so /api/faucet sends from Ratio's
+ * own faucet wallet instead — 10 mUSDC + a 0.01 SOL fee top-up, so a
+ * tester with a fresh wallet can bet without hunting for devnet SOL
+ * first. The SOL is only sent when the recipient is below the 0.01 SOL
+ * floor. Same fake-connection pattern as topUpBurnerUsdc: no network,
+ * no faucet call in any test.
+ */
+describe("sendUsdcFromFaucet", () => {
+  const recipient = Keypair.generate().publicKey;
+  const faucetWallet = Keypair.generate();
+
+  afterEach(() => {
+    delete process.env.FAUCET_SECRET_KEY;
+  });
+
+  it("sends 10 mUSDC + 0.01 SOL and creates the recipient ATA first", async () => {
+    const { connection, calls } = makeFakeConnection(0, undefined, {
+      burnerUsdcRaw: null,
+      burnerAtaExists: false,
+    });
+    const result = await sendUsdcFromFaucet(connection, recipient, FAUCET_CLAIM_USDC_RAW, faucetWallet);
+
+    expect(result).toEqual({ status: "sent", signature: FAKE_SIG, solTopUpLamports: FAUCET_CLAIM_SOL_LAMPORTS });
+    expect(FAUCET_CLAIM_USDC_RAW).toBe(10_000_000);
+    expect(FAUCET_CLAIM_SOL_LAMPORTS).toBe(Math.round(0.01 * LAMPORTS_PER_SOL));
+    expect(calls.sendTransaction).toHaveLength(1);
+    const { tx, signers } = calls.sendTransaction[0];
+    expect(signers).toEqual([faucetWallet]);
+    expect(tx.instructions).toHaveLength(3);
+    // Instruction 0: create the recipient's associated token account.
+    const createAta = tx.instructions[0];
+    expect(createAta.programId.equals(ASSOCIATED_TOKEN_PROGRAM_ID)).toBe(true);
+    // Instruction 1: SPL transfer of 10 mUSDC from the faucet wallet's ATA.
+    const transfer = decodeTransferInstruction(tx.instructions[1]);
+    expect(transfer.programId.equals(TOKEN_PROGRAM_ID)).toBe(true);
+    const faucetAta = await getAssociatedTokenAddress(USDC_MINT, faucetWallet.publicKey);
+    const recipientAta = await getAssociatedTokenAddress(USDC_MINT, recipient);
+    expect(transfer.keys.source.pubkey.equals(faucetAta)).toBe(true);
+    expect(transfer.keys.destination.pubkey.equals(recipientAta)).toBe(true);
+    expect(transfer.data.amount).toBe(BigInt(FAUCET_CLAIM_USDC_RAW));
+    // Instruction 2: 0.01 SOL fee top-up from the faucet wallet.
+    const solTransfer = SystemInstruction.decodeTransfer(tx.instructions[2]);
+    expect(solTransfer.fromPubkey.equals(faucetWallet.publicKey)).toBe(true);
+    expect(solTransfer.toPubkey.equals(recipient)).toBe(true);
+    expect(solTransfer.lamports).toBe(BigInt(FAUCET_CLAIM_SOL_LAMPORTS));
+  });
+
+  it("skips the SOL top-up when the recipient already has 0.01 SOL", async () => {
+    const { connection, calls } = makeFakeConnection(Math.round(0.05 * LAMPORTS_PER_SOL), undefined, {
+      burnerUsdcRaw: null,
+      burnerAtaExists: true,
+    });
+    const result = await sendUsdcFromFaucet(connection, recipient, FAUCET_CLAIM_USDC_RAW, faucetWallet);
+
+    expect(result).toEqual({ status: "sent", signature: FAKE_SIG, solTopUpLamports: 0 });
+    expect(calls.sendTransaction).toHaveLength(1);
+    expect(calls.sendTransaction[0].tx.instructions).toHaveLength(1);
+    const transfer = decodeTransferInstruction(calls.sendTransaction[0].tx.instructions[0]);
+    expect(transfer.data.amount).toBe(BigInt(FAUCET_CLAIM_USDC_RAW));
+  });
+
+  it("returns FAUCET_NOT_CONFIGURED when no faucet wallet exists", async () => {
+    const { connection, calls } = makeFakeConnection(0);
+    const result = await sendUsdcFromFaucet(connection, recipient, FAUCET_CLAIM_USDC_RAW, null);
+
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.code).toBe("FAUCET_NOT_CONFIGURED");
+      expect(result.error).toContain("FAUCET_SECRET_KEY");
+    }
+    expect(calls.sendTransaction).toHaveLength(0);
+  });
+
+  it("loads the faucet wallet from FAUCET_SECRET_KEY when none is passed", async () => {
+    const envFaucet = Keypair.generate();
+    process.env.FAUCET_SECRET_KEY = JSON.stringify(Array.from(envFaucet.secretKey));
+    const { connection, calls } = makeFakeConnection(0, undefined, {
+      burnerUsdcRaw: null,
+      burnerAtaExists: false,
+    });
+    const result = await sendUsdcFromFaucet(connection, recipient);
+
+    expect(result.status).toBe("sent");
+    expect(calls.sendTransaction).toHaveLength(1);
+    const transfer = decodeTransferInstruction(calls.sendTransaction[0].tx.instructions[1]);
+    expect(transfer.keys.owner.pubkey.equals(envFaucet.publicKey)).toBe(true);
+  });
+
+  it("returns an error when the transfer itself fails", async () => {
+    const { connection, calls } = makeFakeConnection(0, new Error("insufficient funds"), {
+      burnerUsdcRaw: null,
+      burnerAtaExists: false,
+    });
+    const result = await sendUsdcFromFaucet(connection, recipient, FAUCET_CLAIM_USDC_RAW, faucetWallet);
 
     expect(result.status).toBe("error");
     if (result.status === "error") {

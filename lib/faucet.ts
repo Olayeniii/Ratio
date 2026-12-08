@@ -5,7 +5,7 @@
  * shows it verbatim and never invents a success.
  */
 export type ClaimResult =
-  | { ok: true; amountUsdc: number }
+  | { ok: true; amountUsdc: number; solTopUpLamports?: number }
   | { ok: false; error: string; status: number };
 
 export async function claimMusdc(
@@ -33,6 +33,10 @@ export async function claimMusdc(
   const amountUsdc =
     typeof (body as { amountUsdc?: unknown } | null)?.amountUsdc === "number"
       ? (body as { amountUsdc: number }).amountUsdc
-      : 1000;
-  return { ok: true, amountUsdc };
+      : 10;
+  const solTopUpLamports =
+    typeof (body as { solTopUpLamports?: unknown } | null)?.solTopUpLamports === "number"
+      ? (body as { solTopUpLamports: number }).solTopUpLamports
+      : undefined;
+  return { ok: true, amountUsdc, solTopUpLamports };
 }
