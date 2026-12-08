@@ -195,7 +195,7 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
       {board && (board.source === "phoenix-live" || board.source === "multi-venue-live") && (
         <>
           <p className="mt-1 font-mono text-[11px] text-ash">
-            <Badge tone="live">LIVE</Badge> Real open positions · SOL rows open a Rekt Card · BTC/ETH leaderboard only
+            <Badge tone="live">LIVE</Badge> Real open positions · SOL, BTC and ETH rows open a Rekt Card
           </p>
           <MethodNote label="How the board works">
             {board.source === "multi-venue-live" ? (
