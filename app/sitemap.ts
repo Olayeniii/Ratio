@@ -7,7 +7,7 @@ const BASE = "https://ratio.iyforge.xyz";
  * (one market id lives minutes), so they are not listed here.
  */
 export default function sitemap(): MetadataRoute.Sitemap {
-  const routes = ["", "/hunt", "/top-whales", "/market"];
+  const routes = ["", "/hunt", "/top-whales", "/market", "/how-it-works"];
   return routes.map((route) => ({
     url: `${BASE}${route || "/"}`,
     lastModified: new Date("2026-12-07"),

@@ -18,15 +18,15 @@ import { IconHunt, IconLiquidation } from "@/components/icons";
  * sidebar's active-pill language, adapted to a tab. No gradients.
  *
  * Five tabs fit because the labels are shortened on mobile ("Top Whales"
- * → "Whales", "Betting Floor" → "Floor", "Position Reports" → "Reports");
- * the full name stays in each tab's aria-label. Content bottom padding
- * lives in app/layout.tsx (pb-24 below md) so the fixed bar never covers
- * the footer.
+ * → "Leaderboard", "Betting Floor" → "Floor", "Position Reports" →
+ * "Reports"); the full name stays in each tab's aria-label. Content
+ * bottom padding lives in app/layout.tsx (pb-24 below md) so the fixed
+ * bar never covers the footer.
  */
 
 const TABS = [
   { href: "/", label: "Hunter", shortLabel: "Hunter", icon: IconHunt },
-  { href: "/top-whales", label: "Top Whales", shortLabel: "Whales", icon: ListOrdered },
+  { href: "/top-whales", label: "Top Whales leaderboard", shortLabel: "Leaderboard", icon: ListOrdered },
   { href: "/market", label: "Betting Floor", shortLabel: "Floor", icon: IconLiquidation },
   { href: "/hunt", label: "Position Reports", shortLabel: "Reports", icon: FileText },
   { href: "/stats", label: "Stats", shortLabel: "Stats", icon: BarChart3 },

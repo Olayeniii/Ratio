@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, FileText, ListOrdered, Wrench } from "lucide-react";
+import { BarChart3, BookOpen, FileText, ListOrdered, Wrench } from "lucide-react";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -41,6 +41,7 @@ const NAV = [
   { href: "/market", label: "Betting Floor", icon: IconLiquidation },
   { href: "/hunt", label: "Position Reports", icon: FileText },
   { href: "/stats", label: "Stats", icon: BarChart3 },
+  { href: "/how-it-works", label: "How it works", icon: BookOpen },
 ];
 
 export default function Sidebar() {

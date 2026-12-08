@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { IconHunt } from "@/components/icons";
 import { deadlineLabel, distancePct, isValidSolanaAddress, liquidationPrice, nextFriday8pmUTC, truncAddress, type Side } from "@/lib/liquidation";
@@ -238,6 +239,12 @@ export default function HunterPage() {
         <p className="relative mt-3 max-w-[560px] text-[14px] leading-relaxed text-ash">
           Don&apos;t just watch them get rekt. Bet on whether a whale&apos;s leveraged perp
           gets liquidated — on a real market.
+        </p>
+        <p className="relative mt-3 font-mono text-[12px]">
+          <Link href="/how-it-works" className="inline-flex items-center gap-1 font-bold text-molten hover:text-bone">
+            New here? How it works
+            <ArrowRight className="h-3 w-3" aria-hidden />
+          </Link>
         </p>
       </header>
 
