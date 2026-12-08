@@ -307,11 +307,11 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
                       <td className="px-2 py-2.5 text-right">
                         {bettable ? (
                           compact ? (
-                            <span title="Open Rekt Card">
+                            <span title="Trade">
                               <ArrowRight className="h-3.5 w-3.5 text-ash" aria-hidden />
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-ash" title="Open Rekt Card">
+                            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-ash" title="Trade">
                               Open <ArrowRight className="h-3.5 w-3.5" aria-hidden />
                             </span>
                           )
@@ -368,7 +368,7 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
                     <span>Updated {updated ? `${updated} UTC` : "—"}</span>
                     {bettable ? (
                       <span className="flex items-center gap-1 text-ash">
-                        Open Rekt Card <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+                        Trade <ArrowRight className="h-3.5 w-3.5" aria-hidden />
                       </span>
                     ) : (
                       <span>Leaderboard only</span>

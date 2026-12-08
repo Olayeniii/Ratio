@@ -568,7 +568,7 @@ function HuntLanding() {
                       <div className="mt-3 flex justify-end border-t border-line pt-3">
                         {bettable ? (
                           <Button size="sm" onClick={() => huntFound(p, huntResult.checkedAt)}>
-                            Open Rekt Card
+                            Trade
                           </Button>
                         ) : (
                           <span className="font-mono text-[11px] text-dim">Leaderboard only</span>
