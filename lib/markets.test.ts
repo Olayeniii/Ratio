@@ -6,6 +6,8 @@ import {
   getMarket,
   listMarkets,
   listMarketsWithProven,
+  markResolved,
+  recordTrade,
   saveMarket,
   type MarketMeta,
 } from "./markets";
@@ -15,10 +17,33 @@ import {
  * is a permanent, labelled record — every field below is copied from §8,
  * and the record must appear exactly once in the floor list even on a
  * fresh server whose store never saw the cycle.
+ *
+ * KV is NOT configured in the test environment (no KV_REST_API_URL /
+ * KV_REST_API_TOKEN), so every test below exercises the in-memory + file
+ * fallback path — the same path the app takes before Esta creates the
+ * Vercel KV store.
  */
 
 const PROVEN_PDA = "G11Qp434pWbzmGorQuHJn9jUMTi86T24DHQ9hGR9DWiV";
 const PROVEN_WHALE = "J7cQBzPGC68ePJj2NCS6uQdg5t9yLmQp4zvNmsCZNbrH";
+
+function makeMeta(overrides: Partial<MarketMeta> & { marketId: string }): MarketMeta {
+  return {
+    question: "Will Test…Wallet get REKT by Fri 8pm?",
+    walletAddress: "TestWallet1111111111111111111111111111111111",
+    symbol: "SOL",
+    side: "short",
+    entry: 60,
+    liquidation: 120,
+    deadline: "2026-12-08T20:00:00.000Z",
+    feed: "SOL/USD",
+    createdAt: "2026-12-01T10:00:00.000Z",
+    volumeUsdc: 0,
+    trades: 0,
+    resolved: null,
+    ...overrides,
+  };
+}
 
 describe("PROVEN_MARKET_RECORD (§8)", () => {
   it("matches the verified 2026-12-07 cycle, field for field", () => {
@@ -59,13 +84,13 @@ describe("PROVEN_MARKET_RECORD (§8)", () => {
 });
 
 describe("proven record in the store", () => {
-  it("getMarket resolves the proven PDA even on a fresh server", () => {
-    expect(getMarket(PROVEN_PDA)).toBe(PROVEN_MARKET_RECORD);
-    expect(getMarket("NopeNopeNopeNopeNopeNopeNopeNopeNopeNopeNo")).toBeNull();
+  it("getMarket resolves the proven PDA even on a fresh server", async () => {
+    expect(await getMarket(PROVEN_PDA)).toBe(PROVEN_MARKET_RECORD);
+    expect(await getMarket("NopeNopeNopeNopeNopeNopeNopeNopeNopeNopeNo")).toBeNull();
   });
 
-  it("listMarketsWithProven includes the record once, newest first", () => {
-    const list = listMarketsWithProven();
+  it("listMarketsWithProven includes the record once, newest first", async () => {
+    const list = await listMarketsWithProven();
     const proven = list.filter((m) => m.marketId === PROVEN_PDA);
     expect(proven).toHaveLength(1);
     expect(proven[0].provenRecord).toBe(true);
@@ -74,8 +99,83 @@ describe("proven record in the store", () => {
     }
   });
 
-  it("listMarkets stays live-only — the record is added by the floor, not the store", () => {
-    expect(listMarkets().some((m) => m.marketId === PROVEN_PDA)).toBe(false);
+  it("listMarkets stays live-only — the record is added by the floor, not the store", async () => {
+    expect((await listMarkets()).some((m) => m.marketId === PROVEN_PDA)).toBe(false);
+  });
+});
+
+// Async store behaviour on the KV-absent fallback path. Run before the
+// dedupe describe below (which saves the proven PDA into the store).
+// These tests write data/markets.json (gitignored); remove it afterwards.
+describe("async store (KV absent — fallback path)", () => {
+  afterAll(() => {
+    try {
+      fs.unlinkSync(path.join(process.cwd(), "data", "markets.json"));
+    } catch {
+      /* file may not exist if the save failed */
+    }
+  });
+
+  it("save then get round-trips, and an unknown id returns null", async () => {
+    const meta = makeMeta({ marketId: "RoundTrip11111111111111111111111111111111" });
+    await saveMarket(meta);
+    const got = await getMarket(meta.marketId);
+    expect(got).toEqual(meta);
+    expect(await getMarket("Unknown11111111111111111111111111111111111")).toBeNull();
+  });
+
+  it("listMarkets dedupes and sorts newest first", async () => {
+    const older = makeMeta({
+      marketId: "ListOld111111111111111111111111111111111111",
+      createdAt: "2026-12-01T09:00:00.000Z",
+    });
+    const newer = makeMeta({
+      marketId: "ListNew111111111111111111111111111111111111",
+      createdAt: "2026-12-02T09:00:00.000Z",
+    });
+    await saveMarket(older);
+    await saveMarket(newer);
+    await saveMarket(newer); // re-save must not duplicate
+    const list = await listMarkets();
+    const ids = list.map((m) => m.marketId);
+    expect(ids.filter((id) => id === newer.marketId)).toHaveLength(1);
+    expect(ids.indexOf(newer.marketId)).toBeLessThan(ids.indexOf(older.marketId));
+  });
+
+  it("recordTrade increments volume and trades", async () => {
+    const meta = makeMeta({ marketId: "Trade11111111111111111111111111111111111111" });
+    await saveMarket(meta);
+    await recordTrade(meta.marketId, 5);
+    await recordTrade(meta.marketId, 5);
+    const got = await getMarket(meta.marketId);
+    expect(got?.volumeUsdc).toBe(10);
+    expect(got?.trades).toBe(2);
+  });
+
+  it("recordTrade on an unknown id is a no-op, not a crash", async () => {
+    await recordTrade("Unknown22222222222222222222222222222222222", 5);
+    expect(await getMarket("Unknown22222222222222222222222222222222222")).toBeNull();
+  });
+
+  it("markResolved persists the resolution", async () => {
+    const meta = makeMeta({ marketId: "Resolve11111111111111111111111111111111111" });
+    await saveMarket(meta);
+    await markResolved(meta.marketId, {
+      winner: "yes",
+      txSignature: "ResolveSig1111111111111111111111111111111111111111111111111111",
+      price: 121.5,
+      priceSource: "Pyth push SOL/USD",
+    });
+    const got = await getMarket(meta.marketId);
+    expect(got?.resolved).toEqual({
+      winner: "yes",
+      txSignature: "ResolveSig1111111111111111111111111111111111111111111111111111",
+      price: 121.5,
+      priceSource: "Pyth push SOL/USD",
+    });
+    // And it is visible in the list, still newest-first.
+    const list = await listMarkets();
+    expect(list.find((m) => m.marketId === meta.marketId)?.resolved?.winner).toBe("yes");
   });
 });
 
@@ -91,13 +191,13 @@ describe("proven record dedupe", () => {
     }
   });
 
-  it("appears exactly once when the store already holds it", () => {
+  it("appears exactly once when the store already holds it", async () => {
     const live: MarketMeta = {
       ...PROVEN_MARKET_RECORD,
       question: "Will J7cQ…NbrH get REKT by 19:25?",
     };
-    saveMarket(live);
-    const list = listMarketsWithProven();
+    await saveMarket(live);
+    const list = await listMarketsWithProven();
     expect(list.filter((m) => m.marketId === PROVEN_PDA)).toHaveLength(1);
   });
 });

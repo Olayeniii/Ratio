@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
       { status: 501 },
     );
   }
-  const meta = getMarket(marketId);
+  const meta = await getMarket(marketId);
   if (!meta) {
     return NextResponse.json({ error: "Unknown marketId — create it via /api/create-market first." }, { status: 404 });
   }
@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
     const amountIn = Math.round(amountUsdc * 1_000_000);
     const quote = quoteSwap(account, direction, amountIn);
     const sig = await client.send.swap(market, direction, amountIn, minOutput(quote));
-    recordTrade(marketId, amountUsdc);
+    await recordTrade(marketId, amountUsdc);
     const sharesRaw = Math.floor(quote.out);
     return NextResponse.json({
       txSignature: sig,

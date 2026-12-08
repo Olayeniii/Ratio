@@ -13,7 +13,7 @@ export async function GET(_req: NextRequest, { params }: { params: { marketId: s
   if (!marketId || !isValidPubkey(marketId)) {
     return NextResponse.json({ error: "valid marketId is required" }, { status: 400 });
   }
-  const meta = getMarket(marketId);
+  const meta = await getMarket(marketId);
   if (!meta) return NextResponse.json({ error: "Unknown marketId." }, { status: 404 });
   try {
     const { client } = readClient();

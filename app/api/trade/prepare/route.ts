@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
   if (!wallet || !isValidPubkey(wallet)) {
     return NextResponse.json({ error: "valid wallet (signer pubkey) is required" }, { status: 400 });
   }
-  const meta = getMarket(marketId);
+  const meta = await getMarket(marketId);
   if (!meta) {
     return NextResponse.json({ error: "Unknown marketId — create it via /api/create-market first." }, { status: 404 });
   }

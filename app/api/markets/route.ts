@@ -13,5 +13,5 @@ export const dynamic = "force-dynamic";
  * No auth needed — devnet play-money metadata, same as /api/market/[id].
  */
 export async function GET() {
-  return NextResponse.json({ markets: listMarketsWithProven() });
+  return NextResponse.json({ markets: await listMarketsWithProven() });
 }

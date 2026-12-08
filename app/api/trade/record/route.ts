@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
   if (!txSignature || amountUsdc <= 0) {
     return NextResponse.json({ error: "txSignature and a positive amountUsdc are required" }, { status: 400 });
   }
-  const meta = getMarket(marketId);
+  const meta = await getMarket(marketId);
   if (!meta) {
     return NextResponse.json({ error: "Unknown marketId." }, { status: 404 });
   }
@@ -68,8 +68,8 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    recordTrade(marketId, amountUsdc);
-    const updated = getMarket(marketId)!;
+    await recordTrade(marketId, amountUsdc);
+    const updated = (await getMarket(marketId))!;
     return NextResponse.json({ ok: true, volumeUsdc: updated.volumeUsdc, trades: updated.trades });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

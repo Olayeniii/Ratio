@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
   if (!marketId || !isValidPubkey(marketId)) {
     return NextResponse.json({ error: "valid marketId (market PDA) is required" }, { status: 400 });
   }
-  const meta = getMarket(marketId);
+  const meta = await getMarket(marketId);
   if (!meta) {
     return NextResponse.json({ error: "Unknown marketId." }, { status: 404 });
   }
@@ -98,7 +98,7 @@ export async function POST(req: NextRequest) {
       price: evidencePrice,
       priceSource: evidenceSource,
     };
-    markResolved(marketId, result);
+    await markResolved(marketId, result);
     return NextResponse.json({
       resolved: true,
       marketId,

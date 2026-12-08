@@ -85,7 +85,7 @@ export async function POST(req: NextRequest) {
         : typeof result.txSignature === "string"
           ? result.txSignature
           : undefined;
-    const meta = saveMarket({
+    const meta = await saveMarket({
       marketId: pda,
       numericId: typeof result.marketId === "number" ? result.marketId : undefined,
       question,
@@ -127,7 +127,7 @@ export async function POST(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
   const marketId = req.nextUrl.searchParams.get("marketId") ?? "";
-  const meta = marketId ? getMarket(marketId) : null;
+  const meta = marketId ? await getMarket(marketId) : null;
   if (!meta) return NextResponse.json({ error: "Unknown marketId." }, { status: 404 });
   return NextResponse.json(meta);
 }
