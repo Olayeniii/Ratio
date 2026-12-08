@@ -17,7 +17,7 @@ import { onChainName, whaleMarketName } from "./markets";
 import { buildRealBoard, buildWhaleBoard, closestSolWhale, takeTopWhales, type LiveWhale } from "./whales";
 import { decodeJupiterPosition, jupiterLiquidationPrice } from "./jupiter";
 import { deriveLeverage, extractAuthority, orderBoardWhales, prioritizeFills, prioritizeFillsBySymbol, rankPositions, sortBoardWhales } from "./phoenix";
-import { buildPositionParams, footerCopy, parsePositionParams, pluralize, snapshotLabel, tickChange, type PositionSnapshot } from "./position";
+import { buildPositionParams, dataAgeLabel, footerCopy, isBoardStale, parsePositionParams, pluralize, snapshotLabel, tickChange, type PositionSnapshot } from "./position";
 
 describe("liquidation math", () => {
   it("long liquidates BELOW entry (the v1 spec example was inverted)", () => {
@@ -413,7 +413,7 @@ describe("phoenix live-whale ranking", () => {
       mk("BTC", "BtcNear", 2, -900000),
       mk("SOL", "SolNear", 5, -100000),
     ]);
-    expect(ordered.map((w) => w.authority)).toEqual(["SolNear", "SolFar", "BtcNear", "BtcFar"]);
+    expect(ordered.map((w) => w.authority)).toEqual(["BtcNear", "SolNear", "SolFar", "BtcFar"]);
   });
 
   it("sorts by largest position across markets when asked", () => {
@@ -487,6 +487,16 @@ describe("position snapshots — single source of truth (ChatGPT review P0)", ()
     expect(snapshotLabel("2026-12-07T15:09:34.000Z")).toBe("snapshot 15:09:34 UTC");
     expect(snapshotLabel("")).toBe("snapshot time unknown");
     expect(snapshotLabel("not-a-date")).toBe("snapshot time unknown");
+  });
+
+  it("labels the board data age honestly — never 'just now' for old data", () => {
+    const now = Date.parse("2026-12-09T00:00:00.000Z");
+    expect(dataAgeLabel("2026-12-08T23:59:55.000Z", now)).toBe("just now");
+    expect(dataAgeLabel("2026-12-08T23:59:15.000Z", now)).toBe("45s old");
+    expect(dataAgeLabel("2026-12-08T23:57:00.000Z", now)).toBe("3m old");
+    expect(isBoardStale("2026-12-08T23:57:00.000Z", now)).toBe(false);
+    expect(isBoardStale("2026-12-08T23:54:00.000Z", now)).toBe(true);
+    expect(isBoardStale("not-a-date", now)).toBe(true);
   });
 
   it("footer copy states exactly one data state — never both claims at once", () => {
@@ -658,6 +668,33 @@ describe("jupiter perps — second whale source", () => {
     expect(closestSolWhale(board.whales.filter((w) => w.venue === "jupiter"))?.symbol).toBe("SOL");
   });
 
+  it("stamps the board with the data's capture time, not the response time", () => {
+    const board = buildRealBoard(
+      [
+        {
+          authority: "EfMwzsjP6RgvpzRB6ZN1ZWBDSLHCKm6DUgPiF3vESKne",
+          symbol: "SOL",
+          side: "short" as const,
+          entry: 83.66,
+          liquidation: 72.43,
+          positionValueUsd: -203109.6,
+          leverage: 6.7,
+          distancePct: 19.05,
+          riskState: "healthy",
+          riskTier: "safe",
+          venue: "phoenix" as const,
+        },
+      ],
+      60.84,
+      { scannedFills: 1500, scannedTraders: 10, skippedNoLiq: 3 },
+      {},
+      null,
+      undefined,
+      "2026-12-08T23:07:00.000Z",
+    );
+    expect(board.checkedAt).toBe("2026-12-08T23:07:00.000Z");
+  });
+
   it("stays phoenix-live and says so when the Jupiter scan is still running", () => {
     const board = buildRealBoard(
       [
@@ -689,5 +726,8 @@ describe("jupiter perps — second whale source", () => {
     expect(footerCopy("multi-venue-live").badge).toBe("LIVE · PHOENIX + JUPITER");
     expect(footerCopy("multi-venue-live").text).toContain("Phoenix and Jupiter Perps");
     expect(footerCopy("phoenix-live").badge).toBe("LIVE · PHOENIX");
+    expect(footerCopy("jupiter-live").badge).toBe("LIVE · JUPITER");
+    expect(footerCopy("jupiter-live").text).toMatch(/Jupiter Perps/);
+    expect(footerCopy("jupiter-live").text).toMatch(/derived from entry\/collateral\/size/);
   });
 });

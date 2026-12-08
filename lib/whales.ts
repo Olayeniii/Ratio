@@ -97,6 +97,8 @@ export interface JupiterBoardStats {
   skippedClosed: number;
   perSymbol: Record<string, { scanned: number; open: number; topSizeUsd: number; error?: string }>;
   error?: string;
+  /** Oldest symbol cache time (ISO) — the board's honest age uses this. */
+  checkedAtOldest?: string;
 }
 
 export interface RealBoard {
@@ -142,6 +144,14 @@ export function buildRealBoard(
   perSymbol: RealBoard["perSymbol"] = {},
   jupiter: JupiterBoardStats | null = null,
   marks?: Record<string, number>,
+  /**
+   * Honest data timestamp: when the OLDEST leg of this board was captured
+   * (Phoenix hunt time / oldest Jupiter symbol scan). Defaults to now for
+   * callers that have no capture time. NEVER stamp the response time here
+   * when the data came from a cache — that faked freshness (a 4-minute-old
+   * Jupiter leg reading as "just now", bug 2026-12-09).
+   */
+  checkedAt: string = new Date().toISOString(),
 ): RealBoard {
   const multi = jupiter !== null && jupiter.status === "ready" && jupiter.positions > 0;
   return {
@@ -162,7 +172,7 @@ export function buildRealBoard(
     perSymbol,
     jupiterStatus: jupiter?.status ?? "unavailable",
     jupiter,
-    checkedAt: new Date().toISOString(),
+    checkedAt,
   };
 }
 

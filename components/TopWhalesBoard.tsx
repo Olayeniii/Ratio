@@ -1,13 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, TrendingDown, TrendingUp } from "lucide-react";
 import { IconHunt } from "@/components/icons";
 import { distancePct, truncAddress, type Side } from "@/lib/liquidation";
 import { takeTopWhales } from "@/lib/whales";
 import { isBettableSymbol } from "@/lib/constants";
-import { pluralize, snapshotLabel } from "@/lib/position";
+import { dataAgeLabel, isBoardStale, pluralize, snapshotLabel } from "@/lib/position";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import MethodNote from "@/components/MethodNote";
@@ -25,9 +25,9 @@ type BoardSort = "distance" | "size";
 /**
  * The Top Whales board — live hunt across two venues (Phoenix + Jupiter
  * Perps), SOL + BTC + ETH, as an intelligence table: wallet, side, size,
- * leverage, liq price, distance, updated. Ranked closest to rekt first
- * (SOL first; SOL, BTC and ETH rows open a Rekt Card, each market settling
- * on its own Pyth feed).
+ * leverage, liq price, distance, updated. Ranked globally closest to rekt
+ * first, every symbol together (SOL, BTC and ETH rows open a Rekt Card,
+ * each market settling on its own Pyth feed).
  * On phones the table becomes stacked rows — same data, no sideways scroll.
  * Leverage is derived from entry/liquidation (est.); liquidation is the
  * venue's live cross-margin estimate — for Jupiter rows it is derived from
@@ -115,6 +115,14 @@ function DistanceCell({ d }: { d: number | null }) {
 
 export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHuntWhale, limit, viewAllHref }: TopWhalesBoardProps) {
   const [sort, setSort] = useState<BoardSort>("distance");
+  // Clock for the honest data-age label — ticks every 15s so "3m old"
+  // doesn't freeze at the render time.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  const stale = board ? isBoardStale(board.checkedAt, nowMs) : false;
   const whales: RowWhale[] = useMemo(() => {
     if (!board) return [];
     const rows = board.whales.map((w) => ({
@@ -123,11 +131,7 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
     }));
     const sorted = sort === "size"
       ? [...rows].sort((a, b) => Math.abs(b.sizeUsd) - Math.abs(a.sizeUsd))
-      : (() => {
-          // Closest to rekt, SOL first.
-          const byD = (a: RowWhale, b: RowWhale) => (a.d ?? Infinity) - (b.d ?? Infinity);
-          return [...rows.filter((w) => w.symbol === "SOL").sort(byD), ...rows.filter((w) => w.symbol !== "SOL").sort(byD)];
-        })();
+      : [...rows].sort((a, b) => (a.d ?? Infinity) - (b.d ?? Infinity)); // Closest to rekt — all symbols, globally by distance.
     // Preview mode (Hunter): top `limit` only; the full board lives on /top-whales.
     return takeTopWhales(sorted, limit);
   }, [board, mark, sort, limit]);
@@ -188,6 +192,14 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
       {board && (
         <p className="mt-1 font-mono text-[11px] text-ash">
           SOL mark {mark !== null ? `$${mark.toFixed(2)}` : "—"} · {snapshotLabel(board.checkedAt)}
+          {" · "}
+          {dataAgeLabel(board.checkedAt, nowMs)}
+          {stale && (
+            <>
+              {" · "}
+              <Badge tone="demo">STALE — refreshing</Badge>
+            </>
+          )}
           {board.hunt && <> · Phoenix: {board.hunt.scannedFills} fills, {board.hunt.scannedTraders} traders</>}
           {jupiterLine && <> · {jupiterLine}</>}
         </p>

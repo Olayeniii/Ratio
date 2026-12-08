@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import TopWhalesBoard, { type Board, type Whale } from "@/components/TopWhalesBoard";
-import { buildPositionParams } from "@/lib/position";
+import { buildPositionParams, isBoardStale } from "@/lib/position";
 
 /**
  * Top Whales — its own screen (Esta 2026-12-07 17:53: it was only an
@@ -39,8 +39,10 @@ export default function TopWhalesPage() {
   // positions, the route answers the demo board with NO huntStatus, so
   // scanning-only polling would sit on the demo board forever. Stop once a
   // real board lands (source "phoenix-live" or "multi-venue-live").
+  // And poll while the board data is stale (>5m old): first load must not
+  // sit silently on an old snapshot.
   useEffect(() => {
-    if (board?.huntStatus !== "scanning" && board?.source !== "demo") return;
+    if (board?.huntStatus !== "scanning" && board?.source !== "demo" && !(board && isBoardStale(board.checkedAt))) return;
     const t = setTimeout(() => void loadBoard(), 15_000);
     return () => clearTimeout(t);
   }, [board, loadBoard]);

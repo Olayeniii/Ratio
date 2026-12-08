@@ -42,9 +42,10 @@ describe("Reports landing (no position snapshot)", () => {
     expect(html).not.toContain("No position report yet");
   });
 
-  it("shows the hunt-a-wallet input and Hunt button", () => {
+  it("shows the hunt-a-wallet input, Hunt button, and a working example", () => {
     expect(html).toContain("Enter Solana wallet address to hunt");
-    expect(html).toContain("ER69VSnHdKoJPxPYoAYubNtaNKGh1vJ1cKaXzvHFytsH");
+    expect(html).toContain("Paste a Solana wallet address");
+    expect(html).toContain("Try an example");
     expect(html).toContain("Hunt");
   });
 

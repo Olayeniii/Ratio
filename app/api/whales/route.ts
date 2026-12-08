@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { pushPrice } from "@/lib/pyth";
-import { getPhoenixHunt, orderBoardWhales, waitPhoenixHunt } from "@/lib/phoenix";
+import { getPhoenixHunt, orderBoardWhales, phoenixHuntCapturedAt, waitPhoenixHunt } from "@/lib/phoenix";
 import { getJupiterHunt, type JupiterHuntResult } from "@/lib/jupiter";
 import { buildRealBoard, buildWhaleBoard } from "@/lib/whales";
 
@@ -19,9 +19,9 @@ export const maxDuration = 60;
  *  2. getTransaction (mainnet) → first signer = trader authority.
  *  3. GET /v1/trader/state/{authority} → open positions + live
  *     liquidationPrice estimate. GET /v1/market/{SYMBOL}/mark-price → live mark.
- *  4. SOL whales first, each group ranked by
- *     distance to liquidation, closest to rekt first; SOL, BTC and ETH
- *     are all bettable, each market settling on its own Pyth feed.
+ *  4. All whales ranked globally by distance to liquidation, closest to
+ *     rekt first — no asset grouping; SOL, BTC and ETH are all bettable,
+ *     each market settling on its own Pyth feed.
  * No key, no session. There is no Phoenix leaderboard endpoint — the
  * board is Ratio-computed from fills.
  *
@@ -77,6 +77,17 @@ export async function GET() {
     const jupiter = await getJupiterHunt(hunt.marks);
     const merged = orderBoardWhales([...hunt.whales, ...jupiter.whales]);
     if (merged.length > 0) {
+      // Honest board timestamp: the OLDEST leg's capture time, not the
+      // response time. The Phoenix hunt stamps its capture (60s cache) and
+      // Jupiter stamps its oldest symbol scan (5-min cache) — stamping now
+      // here used to present minutes-old rows as fresh.
+      const legs: number[] = [];
+      const phoenixAt = phoenixHuntCapturedAt();
+      if (phoenixAt) legs.push(phoenixAt);
+      const jupiterOldest = Date.parse(jupiter.checkedAtOldest);
+      if (isFinite(jupiterOldest)) legs.push(jupiterOldest);
+      const boardCheckedAt =
+        legs.length > 0 ? new Date(Math.min(...legs)).toISOString() : new Date().toISOString();
       return NextResponse.json(
         buildRealBoard(
           merged,
@@ -89,6 +100,7 @@ export async function GET() {
           hunt.perSymbol,
           toJupiterStats(jupiter),
           hunt.marks,
+          boardCheckedAt,
         ),
       );
     }
@@ -115,6 +127,7 @@ function toJupiterStats(j: JupiterHuntResult) {
     skippedClosed: j.skippedClosed,
     perSymbol: j.perSymbol,
     error: j.error,
+    checkedAtOldest: j.checkedAtOldest,
   };
 }
 

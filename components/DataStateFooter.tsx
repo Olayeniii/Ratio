@@ -23,59 +23,78 @@ export default function DataStateFooter() {
   useEffect(() => {
     let alive = true;
     const timers: ReturnType<typeof setTimeout>[] = [];
+    let interval: ReturnType<typeof setInterval> | null = null;
+    let jupiterRefetchScheduled = false;
+    const stop = () => {
+      alive = false;
+      timers.forEach(clearTimeout);
+      if (interval) clearInterval(interval);
+    };
     if (pathname === "/hunt") {
-      const live = new URLSearchParams(window.location.search).get("live") === "1";
-      if (alive) setSource(live ? "phoenix-live" : "demo");
-      return () => {
-        alive = false;
-      };
+      // The card's own state, from the URL — live flag AND venue. A Jupiter
+      // card must never sit above a LIVE · PHOENIX footer.
+      const q = new URLSearchParams(window.location.search);
+      const live = q.get("live") === "1";
+      const venue = q.get("venue");
+      if (alive) setSource(!live ? "demo" : venue === "jupiter" ? "jupiter-live" : "phoenix-live");
+      return stop;
     }
+    const apply = (j: { source?: string; jupiterStatus?: string }) => {
+      if (!alive) return;
+      const next: BoardSource =
+        j.source === "phoenix-live"
+          ? "phoenix-live"
+          : j.source === "multi-venue-live"
+            ? "multi-venue-live"
+            : j.source === "demo"
+              ? "demo"
+              : "unknown";
+      setSource(next);
+      // Poll in step with the board (15s) while the state is not yet live,
+      // so the footer can never sit on DEMO under a LIVE board — the old
+      // single 45s re-fetch left a window where the two disagreed.
+      if ((next === "demo" || next === "unknown") && !interval) {
+        interval = setInterval(() => {
+          if (!alive) return;
+          fetch("/api/whales")
+            .then((r) => r.json())
+            .then((j2) => {
+              if (alive) apply(j2);
+            })
+            .catch(() => {});
+        }, 15_000);
+      }
+      if (next !== "demo" && next !== "unknown" && interval) {
+        clearInterval(interval);
+        interval = null;
+      }
+      // First load answers Phoenix-only while Jupiter is still scanning
+      // (3–4 min background scan). Re-fetch once when it lands, like the
+      // board does, or the footer sticks on LIVE · PHOENIX under a
+      // Phoenix + Jupiter board. Scheduled at most once.
+      if (j.jupiterStatus === "scanning" && !jupiterRefetchScheduled) {
+        jupiterRefetchScheduled = true;
+        const t = setTimeout(() => {
+          if (!alive) return;
+          fetch("/api/whales")
+            .then((r) => r.json())
+            .then((j2) => {
+              if (alive) apply(j2);
+            })
+            .catch(() => {});
+        }, 45000);
+        timers.push(t);
+      }
+    };
     fetch("/api/whales")
       .then((r) => r.json())
       .then((j) => {
-        if (!alive) return;
-        setSource(
-          j.source === "phoenix-live"
-            ? "phoenix-live"
-            : j.source === "multi-venue-live"
-              ? "multi-venue-live"
-              : j.source === "demo"
-                ? "demo"
-                : "unknown",
-        );
-        // First load answers Phoenix-only while Jupiter is still scanning
-        // (3–4 min background scan). Re-fetch once when it lands, like the
-        // board does, or the footer sticks on LIVE · PHOENIX under a
-        // Phoenix + Jupiter board.
-        if (j.jupiterStatus === "scanning") {
-          const t = setTimeout(() => {
-            if (!alive) return;
-            fetch("/api/whales")
-              .then((r) => r.json())
-              .then((j2) => {
-                if (alive)
-                  setSource(
-                    j2.source === "multi-venue-live"
-                      ? "multi-venue-live"
-                      : j2.source === "phoenix-live"
-                        ? "phoenix-live"
-                        : j2.source === "demo"
-                          ? "demo"
-                          : "unknown",
-                  );
-              })
-              .catch(() => {});
-          }, 45000);
-          timers.push(t);
-        }
+        if (alive) apply(j);
       })
       .catch(() => {
         if (alive) setSource("unknown");
       });
-    return () => {
-      alive = false;
-      timers.forEach(clearTimeout);
-    };
+    return stop;
   }, [pathname]);
 
   const copy = footerCopy(source);

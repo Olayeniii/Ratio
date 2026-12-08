@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { DEFAULT_DEPOSIT_USDC, DEFAULT_INITIAL_PRICE_BPS, EXPLORER_TX, MIN_DURATION_SECS, feedLabelFor, isBettableSymbol } from "@/lib/constants";
 import { deadlineLabel, isValidSolanaAddress, truncAddress } from "@/lib/liquidation";
-import { getMarket, onChainName, saveMarket, whaleMarketName } from "@/lib/markets";
+import { getMarket, listMarkets, onChainName, saveMarket, whaleMarketName } from "@/lib/markets";
 import { payerClient } from "@/lib/solana";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { verifyPosition } from "@/lib/verify-position";
@@ -64,6 +64,39 @@ export async function POST(req: NextRequest) {
       { error: "devnet payer not configured — set PAYER_SECRET_KEY in .env.local", code: "PAYER_NOT_CONFIGURED" },
       { status: 503 },
     );
+  }
+
+  // Idempotent create: an open, unresolved market already exists for this
+  // whale + symbol + deadline (double-click, retry, or a second open from
+  // the Rekt Card) — return it instead of a second, identical-looking
+  // row on the Betting Floor. Demo deadlines differ by seconds, so a
+  // fresh demo market is never swallowed by this.
+  const existing = (await listMarkets()).find(
+    (m) =>
+      m.walletAddress === walletAddress &&
+      m.symbol === symbol &&
+      m.deadline === deadline.toISOString() &&
+      !m.resolved &&
+      new Date(m.deadline).getTime() > Date.now(),
+  );
+  if (existing) {
+    return NextResponse.json({
+      marketId: existing.marketId,
+      txSignature: existing.txSignature ?? null,
+      explorerUrl: existing.txSignature ? EXPLORER_TX(existing.txSignature) : null,
+      marketUrl: `/market?marketId=${existing.marketId}`,
+      question: existing.question,
+      walletAddress,
+      symbol,
+      side: existing.side,
+      entry: existing.entry,
+      liquidation: existing.liquidation,
+      leverage: existing.leverage,
+      venue: position.venue,
+      demo: position.demo,
+      deadline: existing.deadline,
+      existing: true,
+    });
   }
 
   const question = `Will ${truncAddress(walletAddress)} get liquidated by ${deadlineLabel(deadline)}?`;

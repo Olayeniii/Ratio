@@ -115,15 +115,14 @@ export function prioritizeFillsBySymbol(
 }
 
 /**
- * Pure: board order — SOL whales first (closest to rekt), then the other
- * markets (closest to rekt). SOL rows lead the board; BTC/ETH rows follow,
- * all bettable.
+ * Pure: board order — ALL whales, every symbol, ranked globally by distance
+ * to liquidation, closest to rekt first. No asset grouping: a BTC whale
+ * 0.2% from liquidation outranks a SOL whale 2.6% away. (Before 2026-12-09
+ * this put all SOL first, then the rest — a BTC whale near rekt sat below
+ * far SOL whales.)
  */
 export function orderBoardWhales(whales: RealPosition[]): RealPosition[] {
-  const byDistance = (a: RealPosition, b: RealPosition) => a.distancePct - b.distancePct;
-  const sol = whales.filter((w) => w.symbol === BOARD_MARK_SYMBOL).sort(byDistance);
-  const rest = whales.filter((w) => w.symbol !== BOARD_MARK_SYMBOL).sort(byDistance);
-  return [...sol, ...rest];
+  return [...whales].sort((a, b) => a.distancePct - b.distancePct);
 }
 
 /** Pure: re-sort an ordered board by the UI sort control. */
@@ -610,6 +609,11 @@ export type PhoenixHuntState = {
   status: "ready" | "scanning" | "unavailable";
   error?: string;
 };
+
+/** When the cached Phoenix hunt data was captured (ms epoch), or null when no hunt has landed yet. The board's timestamp must be this — the data's age — not the response time. */
+export function phoenixHuntCapturedAt(): number | null {
+  return phoenixCache ? phoenixCache.at : null;
+}
 
 /**
  * Non-blocking read of the Phoenix hunt. Fresh cache → ready immediately.

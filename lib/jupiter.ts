@@ -218,7 +218,14 @@ export interface JupiterHuntResult {
   skippedBadDecode: number;
   perSymbol: Partial<Record<JupiterSymbol, JupiterPerSymbolStats>>;
   error?: string;
+  /** Newest symbol cache time (when the freshest leg was scanned). */
   checkedAt: string;
+  /**
+   * Oldest symbol cache time — the board's honest age. A board is only as
+   * fresh as its stalest leg; the route uses this (not `checkedAt`) for the
+   * board timestamp so a 4-minute-old Jupiter leg never reads as "just now".
+   */
+  checkedAtOldest: string;
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
@@ -362,6 +369,7 @@ export function buildJupiterResult(
   const perSymbol: Partial<Record<JupiterSymbol, JupiterPerSymbolStats>> = {};
   let checkedAt = new Date(now).toISOString();
   let newest = 0;
+  let oldest = Infinity;
   const solRanked: RealPosition[] = [];
   const otherRanked: RealPosition[] = [];
   for (const symbol of JUP_SYMBOLS) {
@@ -372,6 +380,7 @@ export function buildJupiterResult(
       newest = t;
       checkedAt = c.checkedAt;
     }
+    if (isFinite(t) && t < oldest) oldest = t;
     if (!c.error) {
       if (symbol === "SOL") solRanked.push(...c.whales);
       else otherRanked.push(...c.whales);
@@ -413,6 +422,7 @@ export function buildJupiterResult(
         ? "Jupiter scan found no usable positions (all symbol scans failed or returned nothing open)"
         : undefined,
     checkedAt,
+    checkedAtOldest: isFinite(oldest) ? new Date(oldest).toISOString() : checkedAt,
   };
 }
 

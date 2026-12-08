@@ -6,10 +6,10 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { IconHunt } from "@/components/icons";
 import { deadlineLabel, distancePct, isValidSolanaAddress, liquidationPrice, nextFriday8pmUTC, truncAddress, type Side } from "@/lib/liquidation";
-import { buildPositionParams, snapshotLabel, type PositionSnapshot } from "@/lib/position";
+import { buildPositionParams, isBoardStale, snapshotLabel, type PositionSnapshot } from "@/lib/position";
 import type { HuntWalletResult } from "@/lib/hunt";
 import { closestWhale } from "@/lib/whales";
-import { isBettableSymbol } from "@/lib/constants";
+import { isBettableSymbol, DEMO_EXAMPLE_WALLET } from "@/lib/constants";
 import TopWhalesBoard, { formatPositionSize } from "@/components/TopWhalesBoard";
 import LiveFeed from "@/components/LiveFeed";
 import DistanceGauge from "@/components/DistanceGauge";
@@ -65,6 +65,8 @@ export default function HunterPage() {
   const [huntEmpty, setHuntEmpty] = useState(false);
   /** The what-if simulator is collapsed by default — it is NOT the hunt. */
   const [simOpen, setSimOpen] = useState(false);
+  /** Simulation failure, shown next to the SIMULATE button (not the card top). */
+  const [simError, setSimError] = useState<string | null>(null);
   const [railTab, setRailTab] = useState<"market" | "stats">("market");
 
   const loadBoard = useCallback(async () => {
@@ -89,8 +91,10 @@ export default function HunterPage() {
   // positions, the route answers the demo board with NO huntStatus, so
   // scanning-only polling would sit on the demo board forever. Stop once a
   // real board lands (source "phoenix-live" or "multi-venue-live").
+  // And poll while the board data is stale (>5m old): first load must not
+  // sit silently on an old snapshot.
   useEffect(() => {
-    if (board?.huntStatus !== "scanning" && board?.source !== "demo") return;
+    if (board?.huntStatus !== "scanning" && board?.source !== "demo" && !(board && isBoardStale(board.checkedAt))) return;
     const t = setTimeout(() => void loadBoard(), 15_000);
     return () => clearTimeout(t);
   }, [board, loadBoard]);
@@ -195,20 +199,23 @@ export default function HunterPage() {
   };
 
   /** Explicit simulation — a made-up position, never the wallet's own.
-   * Lives in the collapsed SIMULATION section only, never the Hunt path. */
+   * Lives in the collapsed SIMULATION section only, never the Hunt path.
+   * It must NOT require an address in the Hunt box: the simulation is a
+   * what-if on side + leverage + live mark, and it used to gate on the
+   * Hunt address — clicking SIMULATE with an empty box failed silently
+   * (the error rendered at the top of the card, out of view). The subject
+   * falls back to the labelled demo whale; the card it opens is DEMO. */
   const simulateManual = () => {
     const a = addr.trim();
-    if (!isValidSolanaAddress(a)) {
-      setAddrError("That is not a valid Solana address — 32 bytes, base58.");
-      return;
-    }
+    const subject = isValidSolanaAddress(a) ? a : DEMO_EXAMPLE_WALLET;
     if (mark === null || manualLiq === null) {
-      setAddrError("Live SOL price unavailable — cannot price a simulation right now.");
+      setSimError("Live SOL price unavailable — cannot price a simulation right now.");
       return;
     }
+    setSimError(null);
     setAddrError(null);
     hunt({
-      walletAddress: a,
+      walletAddress: subject,
       symbol: "SOL",
       side,
       entry: mark,
@@ -276,7 +283,7 @@ export default function HunterPage() {
                 onKeyDown={(e) => {
                   if (e.key === "Enter") huntManual();
                 }}
-                placeholder="ER69VSnHdKoJPxPYoAYubNtaNKGh1vJ1cKaXzvHFytsH"
+                placeholder="Paste a Solana wallet address…"
                 spellCheck={false}
                 autoComplete="off"
                 className="h-12 min-w-0 flex-1 rounded-lg border border-line bg-ink px-3 font-mono text-[13px] text-bone placeholder:text-dim focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60"
@@ -284,6 +291,27 @@ export default function HunterPage() {
               <Button size="lg" onClick={huntManual} loading={hunting} className="shrink-0">
                 {hunting ? "Hunting…" : "Hunt"}
               </Button>
+            </div>
+            {/* The old placeholder WAS an address (the demo whale) — it looked
+                prefilled, so the first thing a new user did was hit Hunt on an
+                empty box and get a validation error. The example is now a real
+                button that fills a live whale's address. */}
+            <div className="mt-2">
+              <button
+                type="button"
+                disabled={!board || !board.whales.some((w) => !w.demo)}
+                onClick={() => {
+                  const ex = board?.whales.find((w) => !w.demo);
+                  if (!ex) return;
+                  setAddr(ex.walletAddress);
+                  setAddrError(null);
+                  setHuntResult(null);
+                  setHuntEmpty(false);
+                }}
+                className="font-mono text-[11px] text-molten underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:text-dim disabled:no-underline"
+              >
+                Try an example — closest live whale
+              </button>
             </div>
             {addrError && (
               <p role="alert" className="mt-2 font-mono text-[12px] text-lava">
@@ -447,6 +475,11 @@ export default function HunterPage() {
                       <Button size="sm" variant="secondary" onClick={simulateManual}>
                         Simulate
                       </Button>
+                      {simError && (
+                        <p role="alert" className="mt-2 font-mono text-[12px] text-lava">
+                          {simError}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>

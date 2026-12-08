@@ -14,6 +14,14 @@ export const DEFAULT_DEPOSIT_USDC = 50;
 export const DEFAULT_INITIAL_PRICE_BPS = 5000;
 /** Demo trade size: 5 mUSDC. Trades are mUSDC-denominated, never SOL. */
 export const DEMO_TRADE_USDC = 5;
+/**
+ * The labelled demo whale used as the example address wherever a wallet is
+ * needed but no real wallet is available (the what-if simulator's stand-in
+ * subject). It is a valid 32-byte base58 address (Whale 01 in the demo
+ * board, lib/whales.ts) — it holds no live positions, so hunting it returns
+ * the honest empty, never a fabricated position.
+ */
+export const DEMO_EXAMPLE_WALLET = "ER69VSnHdKoJPxPYoAYubNtaNKGh1vJ1cKaXzvHFytsH";
 /** pm-AMM enforces duration >= 300s. */
 export const MIN_DURATION_SECS = 300;
 /** Demo deadline option: a market that resolves inside a demo session. */

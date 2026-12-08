@@ -78,6 +78,27 @@ export function snapshotLabel(iso: string): string {
   return `snapshot ${d.toISOString().slice(11, 19)} UTC`;
 }
 
+/** "just now" / "45s old" / "3m old" — the board's honest data age. */
+export function dataAgeLabel(iso: string, nowMs: number = Date.now()): string {
+  const t = Date.parse(iso);
+  if (!isFinite(t)) return "";
+  const ageMs = Math.max(0, nowMs - t);
+  if (ageMs < 15_000) return "just now";
+  if (ageMs < 60_000) return `${Math.floor(ageMs / 1000)}s old`;
+  return `${Math.floor(ageMs / 60_000)}m old`;
+}
+
+/** True when the board data is older than the Jupiter cache window — the
+ * pages re-fetch in that state instead of showing stale rows as fresh.
+ * 5 minutes, matching the Jupiter SWR window: the Jupiter leg is a
+ * 5-minute snapshot by design, so anything older is genuinely stale. */
+export const BOARD_STALE_MS = 5 * 60_000;
+export function isBoardStale(iso: string, nowMs: number = Date.now()): boolean {
+  const t = Date.parse(iso);
+  if (!isFinite(t)) return true;
+  return nowMs - t > BOARD_STALE_MS;
+}
+
 /** Price-tick change vs the previous tick (Live Feed strip). Pure. */
 export function tickChange(prev: number | null, curr: number): { delta: number; pct: number } | null {
   if (prev === null || !isFinite(prev) || prev <= 0) return null;
@@ -85,7 +106,7 @@ export function tickChange(prev: number | null, curr: number): { delta: number; 
   return { delta, pct: (delta / prev) * 100 };
 }
 
-export type BoardSource = "phoenix-live" | "multi-venue-live" | "demo" | "unknown";
+export type BoardSource = "phoenix-live" | "multi-venue-live" | "jupiter-live" | "demo" | "unknown";
 
 /**
  * State-aware footer copy. The old footer said "Demo whale positions are
@@ -104,6 +125,12 @@ export function footerCopy(source: BoardSource): { badge: string; text: string }
     return {
       badge: "LIVE · PHOENIX",
       text: "Top Whales are real open perp positions from Phoenix. Liquidation prices are live cross-margin estimates — they move.",
+    };
+  }
+  if (source === "jupiter-live") {
+    return {
+      badge: "LIVE · JUPITER",
+      text: "This whale is a real open perp position from Jupiter Perps. Liquidation price is derived from entry/collateral/size — an estimate.",
     };
   }
   if (source === "demo") {

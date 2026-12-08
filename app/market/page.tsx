@@ -25,6 +25,7 @@ interface MarketMeta {
   liquidation: number;
   leverage?: number;
   deadline: string;
+  createdAt: string;
   volumeUsdc: number;
   trades: number;
   resolved: { winner: "yes" | "no"; txSignature: string; price: number; priceSource: string } | null;
@@ -124,6 +125,16 @@ function MarketRow({
     : secsLeft <= 0
       ? { label: "ENDED", cls: "bg-panel2 text-dim" }
       : { label: "LIVE", cls: "bg-eruption/15 text-eruption" };
+  // A whale can legitimately have two open markets (a 6-minute demo and
+  // the Friday market) — they are NOT duplicates, but the rows looked
+  // identical, so the Floor read as "the same market twice" and the volume
+  // on the wrong row didn't match the market page. The deadline is now a
+  // badge on the row, not just text in the question.
+  const deadlineBadge = m.resolved
+    ? null
+    : secsLeft > 0 && secsLeft <= 360
+      ? `DEMO · ends in ${fmtLeft(secsLeft)}`
+      : `Ends ${deadlineLabel(new Date(m.deadline))}`;
 
   return (
     <Card className="p-4 sm:p-5">
@@ -131,8 +142,15 @@ function MarketRow({
         <button onClick={open} className="text-left">
           <span className="text-[15px] font-extrabold leading-snug hover:underline">{m.question}</span>
         </button>
-        <span className={`shrink-0 self-start rounded-md px-2 py-1 font-mono text-[10px] font-bold tracking-wider ${status.cls}`}>
-          {status.label}
+        <span className="flex shrink-0 flex-wrap items-start gap-1.5 self-start">
+          {deadlineBadge && (
+            <span className="rounded-md border border-line bg-panel2 px-2 py-1 font-mono text-[10px] font-bold tracking-wider text-ash">
+              {deadlineBadge}
+            </span>
+          )}
+          <span className={`shrink-0 rounded-md px-2 py-1 font-mono text-[10px] font-bold tracking-wider ${status.cls}`}>
+            {status.label}
+          </span>
         </span>
       </div>
       <p className="mt-2 font-mono text-[11px] leading-relaxed text-dim">
@@ -688,6 +706,13 @@ function MarketInner() {
             {mark !== null && dist !== null && (
               <> · mark {fmtUsd(mark)} · {dist.toFixed(1)}% to liq</>
             )}
+          </p>
+        )}
+        {meta && (
+          <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
+            Verified live at creation {new Date(meta.createdAt).toISOString().slice(11, 19)} UTC — the
+            venue&apos;s liquidation estimate moves with the mark, so it can differ from the Rekt
+            Card snapshot the market was opened from. These are the locked values the market settles on.
           </p>
         )}
         {meta && !meta.resolved && (meta.secondsLeft ?? 0) > 0 && (

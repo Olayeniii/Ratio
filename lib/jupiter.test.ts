@@ -146,6 +146,14 @@ describe("buildJupiterResult (pure status)", () => {
     expect(r.whales.map((w) => w.authority)).toContain("BTCAAA");
   });
 
+  it("reports the oldest leg as checkedAtOldest — the board's honest age", () => {
+    const staleBtc = makeCache("BTC", now - 6 * 60 * 1000, [makeWhale("BTC", "BTCAAA", 5)]);
+    const r = buildJupiterResult({ SOL: sol, BTC: staleBtc, ETH: eth }, false, now);
+    expect(r.checkedAtOldest).toBe(new Date(now - 6 * 60 * 1000).toISOString());
+    // checkedAt stays the newest leg.
+    expect(r.checkedAt).toBe(new Date(now).toISOString());
+  });
+
   it("scanning while incomplete (symbols missing)", () => {
     const r = buildJupiterResult({ SOL: sol }, false, now);
     expect(r.status).toBe("scanning");

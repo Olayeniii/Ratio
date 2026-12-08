@@ -17,7 +17,7 @@ import {
   nextFriday8pmUTC,
   truncAddress,
 } from "@/lib/liquidation";
-import { buildPositionParams, parsePositionParams, snapshotLabel } from "@/lib/position";
+import { buildPositionParams, isBoardStale, parsePositionParams, snapshotLabel } from "@/lib/position";
 import { DEMO_DURATION_SECS, isBettableSymbol } from "@/lib/constants";
 
 type DeadlineChoice = "friday" | "demo";
@@ -288,6 +288,10 @@ function HuntInner() {
             <p className="mt-2 text-center font-mono text-[11px] leading-relaxed text-dim">
               Real pm-AMM market on devnet · 50 mUSDC seed · keeper auto-resolves.
             </p>
+            <p className="mt-1 text-center font-mono text-[11px] leading-relaxed text-dim">
+              Creating the market re-verifies the position live — the locked entry and liquidation
+              may differ slightly from this snapshot, because the venue&apos;s estimate moves.
+            </p>
             {createError && (
               <p role="alert" className="mt-3 border border-lava/50 bg-panel p-3 font-mono text-[12px] leading-relaxed text-lava">
                 Market not created: {createError}
@@ -345,8 +349,10 @@ function HuntLanding() {
 
   // Same polling as /top-whales: cold start answers DEMO + "scanning"
   // while the live hunt runs — poll every 15s until a real board lands.
+  // And poll while the board data is stale (>5m old): first load must not
+  // sit silently on an old snapshot.
   useEffect(() => {
-    if (board?.huntStatus !== "scanning" && board?.source !== "demo") return;
+    if (board?.huntStatus !== "scanning" && board?.source !== "demo" && !(board && isBoardStale(board.checkedAt))) return;
     const t = setTimeout(() => void loadBoard(), 15_000);
     return () => clearTimeout(t);
   }, [board, loadBoard]);
@@ -481,7 +487,7 @@ function HuntLanding() {
               onKeyDown={(e) => {
                 if (e.key === "Enter") huntManual();
               }}
-              placeholder="ER69VSnHdKoJPxPYoAYubNtaNKGh1vJ1cKaXzvHFytsH"
+              placeholder="Paste a Solana wallet address…"
               spellCheck={false}
               autoComplete="off"
               className="h-12 min-w-0 flex-1 rounded-lg border border-line bg-ink px-3 font-mono text-[13px] text-bone placeholder:text-dim focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60"
@@ -489,6 +495,26 @@ function HuntLanding() {
             <Button size="lg" onClick={huntManual} loading={hunting} className="shrink-0">
               {hunting ? "Hunting…" : "Hunt"}
             </Button>
+          </div>
+          {/* Same fix as the Hunter (see app/page.tsx): the old placeholder
+              was an address that looked prefilled, so Hunt on an empty box
+              errored. The example is a button that fills a live whale. */}
+          <div className="mt-2">
+            <button
+              type="button"
+              disabled={!board || !board.whales.some((w) => !w.demo)}
+              onClick={() => {
+                const ex = board?.whales.find((w) => !w.demo);
+                if (!ex) return;
+                setAddr(ex.walletAddress);
+                setAddrError(null);
+                setHuntResult(null);
+                setHuntEmpty(false);
+              }}
+              className="font-mono text-[11px] text-molten underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:text-dim disabled:no-underline"
+            >
+              Try an example — closest live whale
+            </button>
           </div>
           {addrError && (
             <p role="alert" className="mt-2 font-mono text-[12px] text-lava">

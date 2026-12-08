@@ -16,9 +16,8 @@
  *    ~897k accounts; this returns only that owner's handful). Decode +
  *    liquidation derivation are reused from lib/jupiter.ts verbatim.
  *
- * Ranking is the board's ranking: SOL first (only bettable market —
- * settlement is Pyth SOL/USD), each group closest to rekt first
- * (lib/phoenix.ts orderBoardWhales). No $1,000 minimum here — the board
+ * Ranking is the board's ranking: all symbols together, globally closest
+ * to rekt first (lib/phoenix.ts orderBoardWhales). No $1,000 minimum here — the board
  * filter keeps the leaderboard whale-only, but a judge hunting their own
  * wallet must see a real $300 position, not an honest-looking "none".
  * Any open position with a computable liquidation price qualifies.
@@ -49,7 +48,7 @@ import {
 
 export interface HuntWalletResult {
   wallet: string;
-  /** Ranked: SOL first, each group closest to rekt first. */
+  /** Ranked globally, all symbols together, closest to rekt first. */
   positions: RealPosition[];
   /** Live marks used for ranking, per symbol that resolved. */
   marks: Record<string, number>;
