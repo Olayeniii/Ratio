@@ -14,6 +14,11 @@ import {
   SystemProgram,
   Transaction,
 } from "@solana/web3.js";
+import {
+  createAssociatedTokenAccountInstruction,
+  createTransferInstruction,
+  getAssociatedTokenAddress,
+} from "@solana/spl-token";
 import { AnchorProvider, Wallet } from "@anchor-lang/core";
 import { PmAmmClient } from "@pm-amm/sdk";
 import bs58 from "bs58";
@@ -25,6 +30,26 @@ export function getConnection(): Connection {
 
 export function loadPayer(): Keypair | null {
   const raw = process.env.PAYER_SECRET_KEY?.trim();
+  if (!raw) return null;
+  try {
+    if (raw.startsWith("[")) {
+      return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(raw) as number[]));
+    }
+    return Keypair.fromSecretKey(bs58.decode(raw));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Dedicated faucet wallet (FAUCET_SECRET_KEY, same format as
+ * PAYER_SECRET_KEY). DEVNET ONLY. It funds demo burners with mUSDC so
+ * the server payer is never drained by burner trades. Funded 2026-12-08
+ * with 500 mUSDC from the backup wallet + 100 mUSDC and 0.05 SOL from
+ * the payer. If unset, burner funding returns 503 — never a fake trade.
+ */
+export function loadFaucetWallet(): Keypair | null {
+  const raw = process.env.FAUCET_SECRET_KEY?.trim();
   if (!raw) return null;
   try {
     if (raw.startsWith("[")) {
@@ -122,5 +147,63 @@ export function isValidPubkey(s: string): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Demo-burner mUSDC floor. The pm-AMM faucet hit its daily cap
+ * (2026-12-08), so a fresh burner can no longer get its 1,000 mUSDC
+ * from the faucet and every burner trade fails with 502. Fund the
+ * burner from the dedicated faucet wallet instead (FAUCET_SECRET_KEY,
+ * 600 mUSDC on devnet: 500 from the backup wallet + 100 from the
+ * payer): 10 mUSDC covers a 5 mUSDC demo trade with room to spare.
+ * The server payer is never touched for burner mUSDC. Creates the
+ * burner's associated token account first when it does not exist yet;
+ * skips when the burner already holds enough. Never throws — a failure
+ * is returned as { status: "error" } so the caller can map it to 503
+ * (faucet wallet missing) or 502 (transfer failed).
+ */
+export const BURNER_USDC_RAW = 10_000_000; // 10 mUSDC, 6 dp
+
+export type BurnerUsdcTopUpResult =
+  | { status: "skipped" }
+  | { status: "topped-up"; signature: string }
+  | { status: "error"; error: string; code?: string };
+
+export async function topUpBurnerUsdc(
+  connection: Connection,
+  burner: PublicKey,
+  faucetWallet?: Keypair | null,
+): Promise<BurnerUsdcTopUpResult> {
+  const from = faucetWallet === undefined ? loadFaucetWallet() : faucetWallet;
+  if (!from) {
+    return {
+      status: "error",
+      error: "devnet faucet wallet not configured — set FAUCET_SECRET_KEY in .env.local",
+      code: "FAUCET_NOT_CONFIGURED",
+    };
+  }
+  const payerAta = await getAssociatedTokenAddress(USDC_MINT, from.publicKey);
+  const burnerAta = await getAssociatedTokenAddress(USDC_MINT, burner);
+  const existing = await connection.getTokenAccountBalance(burnerAta).catch(() => null);
+  if (existing && BigInt(existing.value.amount) >= BigInt(BURNER_USDC_RAW)) {
+    return { status: "skipped" };
+  }
+  const instructions = [];
+  const burnerAccount = await connection.getAccountInfo(burnerAta).catch(() => null);
+  if (!burnerAccount) {
+    instructions.push(
+      createAssociatedTokenAccountInstruction(from.publicKey, burnerAta, burner, USDC_MINT),
+    );
+  }
+  instructions.push(
+    createTransferInstruction(payerAta, burnerAta, from.publicKey, BURNER_USDC_RAW),
+  );
+  const tx = new Transaction().add(...instructions);
+  try {
+    const signature = await sendAndConfirmTransaction(connection, tx, [from], { commitment: "confirmed" });
+    return { status: "topped-up", signature };
+  } catch (e) {
+    return { status: "error", error: e instanceof Error ? e.message : String(e) };
   }
 }

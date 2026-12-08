@@ -9,3 +9,5 @@ tsconfig.tsbuildinfo
 # Devnet wallet keypairs — never commit
 proof/quickstart/devnet-wallet.json
 proof/quickstart/backup-wallet.json
+proof/quickstart/faucet-wallet.json
+proof/quickstart/solflare-demo-wallet.json

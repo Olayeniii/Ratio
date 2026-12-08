@@ -6,7 +6,7 @@ import { DEMO_TRADE_USDC, EXPLORER_TX, PROGRAM_ID, USDC_MINT } from "@/lib/const
 import { claimIfWins } from "@/lib/liquidation";
 import { getMarket, recordTrade } from "@/lib/markets";
 import { minOutput, quoteSwap } from "@/lib/pm-amm-helpers";
-import { fundViaFaucet, getConnection, isValidPubkey, topUpBurnerSol } from "@/lib/solana";
+import { getConnection, isValidPubkey, topUpBurnerSol, topUpBurnerUsdc } from "@/lib/solana";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,18 +14,22 @@ export const dynamic = "force-dynamic";
 /**
  * POST /api/trade { marketId, side: "yes"|"no", amountUsdc?, demoMode }
  *
- * demoMode: server generates an ephemeral keypair, funds it via the pm-AMM
- * faucet (1,000 mUSDC + SOL drip), swaps via the SDK with a real quote from
- * pm-amm-helpers (never hand-rolled), returns the tx signature.
- * Amounts are mUSDC (human units in, raw 6-dp units to swap). Demo default
- * 5 mUSDC. YES = REKT, NO = SURVIVE.
+ * demoMode: server generates an ephemeral keypair, funds it with 10 mUSDC
+ * from the dedicated faucet wallet (FAUCET_SECRET_KEY, 600 mUSDC on
+ * devnet) plus a SOL top-up for fees, swaps via the SDK with a real
+ * quote from pm-amm-helpers (never hand-rolled), returns the tx
+ * signature. Amounts are mUSDC (human units in, raw 6-dp units to
+ * swap). Demo default 5 mUSDC. YES = REKT, NO = SURVIVE.
  *
- * The faucet stopped dripping SOL (2026-12-08: sol 0, solSkipped
- * "reserve"), so a faucet-funded burner has mUSDC but 0 SOL and the swap
- * simulation fails with "This account may not be used to pay transaction
- * fees". After the faucet call the route tops the burner up with 0.005 SOL
- * from the server payer when it is below 0.002 SOL — 503 if the payer is
- * not configured, same as create-market.
+ * The burner used to be funded via the pm-AMM faucet (1,000 mUSDC + SOL
+ * drip). The faucet hit its daily cap 2026-12-08, so every burner trade
+ * failed with 502 — the route now funds the burner from our own faucet
+ * wallet instead and never calls the pm-AMM faucet. The server payer
+ * is never touched for burner mUSDC. The faucet also stopped dripping
+ * SOL (2026-12-08: sol 0, solSkipped "reserve"), so after the mUSDC
+ * transfer the route tops the burner up with 0.005 SOL from the server
+ * payer when it is below 0.002 SOL — 503 if the payer is not
+ * configured, same as create-market.
  *
  * The response recomputes the claim from the ACTUAL trade: shares bought
  * (quote.out, raw) redeem at 1 mUSDC each if that side wins. No hardcoded
@@ -65,12 +69,17 @@ export async function POST(req: NextRequest) {
   try {
     const connection = getConnection();
     const kp = Keypair.generate();
-    const funded = await fundViaFaucet(kp.publicKey.toBase58());
-    if (!funded.ok) {
-      return NextResponse.json({ error: `Faucet funding failed: ${funded.error}` }, { status: 502 });
-    }
-    if (funded.signature) {
-      await connection.confirmTransaction(funded.signature, "confirmed").catch(() => {});
+    // The pm-AMM faucet is at its daily cap — fund the burner from our
+    // own faucet wallet (600 mUSDC: 500 from the backup wallet + 100
+    // from the payer) instead: 10 mUSDC covers a 5 mUSDC demo trade.
+    // 503 if the faucet wallet is not configured. The server payer is
+    // never touched for burner mUSDC.
+    const usdcTopUp = await topUpBurnerUsdc(connection, kp.publicKey);
+    if (usdcTopUp.status === "error") {
+      if (usdcTopUp.code === "FAUCET_NOT_CONFIGURED") {
+        return NextResponse.json({ error: usdcTopUp.error, code: "FAUCET_NOT_CONFIGURED" }, { status: 503 });
+      }
+      return NextResponse.json({ error: `Burner mUSDC top-up failed: ${usdcTopUp.error}` }, { status: 502 });
     }
     // The faucet no longer drips SOL — top the burner up from the server
     // payer so it can pay swap fees. Skipped when the burner already has
