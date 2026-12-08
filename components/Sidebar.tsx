@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, BookOpen, FileText, ListOrdered, Wrench } from "lucide-react";
+import { BarChart3, BookOpen, FileText, ListOrdered } from "lucide-react";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -114,21 +114,6 @@ export default function Sidebar() {
             </Link>
           );
         })}
-        <span
-          className={`flex cursor-not-allowed items-center gap-3 rounded-xl border border-transparent py-3.5 text-[16px] font-semibold text-dim/50 ${
-            collapsed ? "justify-center px-0" : "px-3.5"
-          }`}
-          title={collapsed ? "Tools — coming later" : "Coming later"}
-          aria-label="Tools — coming later"
-        >
-          <Wrench className="h-[22px] w-[22px] shrink-0" aria-hidden />
-          {!collapsed && (
-            <>
-              Tools
-              <span className="ml-auto font-mono text-[11px]">soon</span>
-            </>
-          )}
-        </span>
       </nav>
       <div className="mt-auto space-y-3">
         {!collapsed && (
@@ -137,9 +122,9 @@ export default function Sidebar() {
               <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-molten" aria-hidden>
                 Ratio Terminal
               </p>
-              <p className="mt-2 text-[15px] font-bold leading-snug text-bone">Track. Predict. Profit.</p>
+              <p className="mt-2 text-[15px] font-bold leading-snug text-bone">Bet on the whale closest to rekt.</p>
               <p className="mt-1 font-mono text-[12px] leading-relaxed text-dim">
-                Bet on the whale closest to rekt — ranked live, closest first.
+                Ranked live, closest first.
               </p>
             </div>
             <p className="flex items-center gap-2 px-1 font-mono text-[11px] uppercase tracking-wider text-dim">
