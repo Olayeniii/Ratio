@@ -531,13 +531,25 @@ export async function huntWhales(opts?: {
       return `url len ${u.length}, leadWs ${lead ? esc(lead) : "none"}, trailWs ${trail ? esc(trail) : "none"}, query ${queryKey}, keyLen ${rawKey.length}, keyWs ${/\s/.test(rawKey)}`;
     })();
     try {
+      // DIAG-ONLY (2026-12-08): log the request as constructed by our code
+      // and the full response, server-side only (Vercel function logs).
+      // Nothing here is exposed in the public hunt note. The logged body is
+      // the serialized body as constructed by this code, NOT the exact bytes
+      // transmitted over the network — the runtime may add/modify headers
+      // before transmission. Remove after the investigation.
+      const diagId = `diag-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      const diagBody = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getVersion", params: [] });
+      const diagUrlRedacted = MAINNET_RPC_URL.replace(/api-key=[^&\s"']+/gi, "api-key=<redacted>");
+      const diagHeaders = { "Content-Type": "application/json" };
       const res = await fetch(MAINNET_RPC_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getVersion", params: [] }),
+        headers: diagHeaders,
+        body: diagBody,
         signal: AbortSignal.timeout(10_000),
       });
       const body = (await res.text()).replace(/api-key=[^&\s"']+/gi, "api-key=[redacted]").slice(0, 200);
+      const resHeaders = [...res.headers.entries()].map(([k, v]) => `${k}: ${v}`).join("; ").replace(/api-key=[^&\s"']+/gi, "api-key=<redacted>");
+      console.log(`[HELIUS-DIAG ${diagId}] OUT method=POST url=${diagUrlRedacted} explicitHeaders=${JSON.stringify(diagHeaders)} constructedBody=${diagBody} | IN status=${res.status} headers=${resHeaders} body=${body} | ${urlCheck}`);
       rawProbe = `HTTP ${res.status} ${body} | ${urlCheck}`;
     } catch (e) {
       rawProbe = `probe failed: ${sanitizeError(e)} | ${urlCheck}`;
