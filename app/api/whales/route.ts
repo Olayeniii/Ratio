@@ -6,6 +6,9 @@ import { buildRealBoard, buildWhaleBoard } from "@/lib/whales";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+/** Full 60s budget: the Jupiter scan continues after the response via
+ * waitUntil, and one symbol needs up to ~50s of it. */
+export const maxDuration = 60;
 
 /**
  * GET /api/whales — whale leaderboard, two live venues.
@@ -71,7 +74,7 @@ export async function GET() {
             : "Live Phoenix hunt still running — the real board fills in on the next fetch.",
       });
     }
-    const jupiter = getJupiterHunt(hunt.marks);
+    const jupiter = await getJupiterHunt(hunt.marks);
     const merged = orderBoardWhales([...hunt.whales, ...jupiter.whales]);
     if (merged.length > 0) {
       return NextResponse.json(

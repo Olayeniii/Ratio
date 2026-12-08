@@ -19,6 +19,7 @@
     "@solana/wallet-adapter-react-ui": "^0.9.40",
     "@solana/wallet-adapter-wallets": "^0.19.40",
     "@solana/web3.js": "^1.98.0",
+    "@vercel/functions": "^3.12.2",
     "@vercel/kv": "^3.0.0",
     "bs58": "^6.0.0",
     "lucide-react": "^0.454.0",

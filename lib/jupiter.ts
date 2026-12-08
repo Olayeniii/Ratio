@@ -51,20 +51,33 @@
  *   still ranks closest to rekt.
  *
  * Read-only. No key, no signing, no market creation. The scan is slow
- * (~44s for SOL's 586k rows on Helius mainnet, ~60s on public RPC), so it
- * runs in the background behind a 5-minute stale-while-revalidate cache and
- * NEVER blocks /api/whales — the route returns Phoenix immediately and the
- * board reports `jupiterStatus: "scanning"` until the first refresh lands.
+ * (~44s for SOL's 586k rows on Helius mainnet, ~60s on public RPC) and
+ * Vercel freezes a serverless function after the HTTP response, so a
+ * background full-board scan NEVER completes — /api/whales reported
+ * jupiterStatus "scanning" for ~1 hour on 2026-12-08. The scan is
+ * therefore RESUMABLE and KV-backed (fix 2026-12-08): each symbol's
+ * result lives in KV (jupiter:SOL / :BTC / :ETH), each /api/whales
+ * invocation advances at most ONE stale symbol — scheduled with
+ * waitUntil so the response returns promptly and the scan continues
+ * after it — and the board is built from whatever symbols are cached.
+ * A KV lease (jupiter:lock:SOL, SET NX EX) stops two instances
+ * scanning the same symbol at once. A failed symbol is cached with its
+ * error and retried after a 60s cooldown, so a failing RPC is not
+ * hammered every 15s poll. Without KV the same logic runs on the
+ * in-memory mirror only — a request is never crashed by KV being
+ * unavailable. The 5-minute stale-while-revalidate window is unchanged.
  * Deploy note: set MAINNET_RPC_URL to a keyed Helius mainnet endpoint; the
  * public RPC 429s under burst load and is too slow for the scan.
  */
 import { Connection, PublicKey } from "@solana/web3.js";
+import { waitUntil } from "@vercel/functions";
 import {
   MAINNET_RPC_URL,
   rankPositions,
   type RealPosition,
 } from "./phoenix";
 import type { Side } from "./liquidation";
+import { getKvStore, type KvStore } from "./kv";
 
 export const JUP_PERPS_PROGRAM_ID = new PublicKey(
   "PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu",
@@ -94,8 +107,21 @@ const JUP_WANT_SOL = 6;
 const JUP_WANT_OTHER = 4;
 /** Stale-while-revalidate cache window. */
 const JUP_CACHE_MS = 5 * 60 * 1000;
-/** Per-symbol scan budget; a slow symbol must not stall the refresh. */
-const JUP_SCAN_TIMEOUT_MS = 180_000;
+/** Per-symbol scan budget inside one invocation — must fit the 60s function. */
+const JUP_SYMBOL_BUDGET_MS = 50_000;
+/** Per decode batch — the top-100 decode is quick; this only bounds a hung fetch. */
+const JUP_DECODE_BUDGET_MS = 30_000;
+/** Failed-symbol retry cooldown — a failing RPC is not hammered every 15s poll. */
+const JUP_FAIL_RETRY_MS = 60_000;
+/** Lease TTL (seconds): longer than the worst symbol scan, so a crashed
+ * scan stops blocking the symbol; the lease is released on completion. */
+const JUP_LEASE_TTL_S = 180;
+/** Per-symbol KV keys. */
+const jupCacheKey = (symbol: JupiterSymbol) => `jupiter:${symbol}`;
+const jupLeaseKey = (symbol: JupiterSymbol) => `jupiter:lock:${symbol}`;
+/** Top ranked positions kept per symbol — the board needs SOL 6 and
+ * BTC+ETH 4 combined, so 10 per symbol is headroom. */
+const JUP_STORE_PER_SYMBOL = 10;
 /** Decode batch size — Helius is happier with smaller batches. */
 const JUP_DECODE_BATCH = 50;
 
@@ -214,6 +240,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 async function scanSymbol(
   conn: Connection,
   symbol: JupiterSymbol,
+  timeoutMs: number,
 ): Promise<{
   top: Array<{ pubkey: string; sizeUsd: number }>;
   scanned: number;
@@ -227,7 +254,7 @@ async function scanSymbol(
         { memcmp: { offset: 72, bytes: JUP_CUSTODIES[symbol] } },
       ],
     }),
-    JUP_SCAN_TIMEOUT_MS,
+    timeoutMs,
     `Jupiter ${symbol} scan`,
   );
   const open: Array<{ pubkey: string; sizeUsd: number }> = [];
@@ -241,123 +268,138 @@ async function scanSymbol(
   return { top: open.slice(0, JUP_TOP_PER_SYMBOL), scanned: rows.length, open: open.length };
 }
 
-async function runJupiterHunt(
-  marks: Record<string, number>,
-): Promise<JupiterHuntResult> {
-  const conn = new Connection(MAINNET_RPC_URL, "confirmed");
-  const checkedAt = new Date().toISOString();
-  const perSymbol: Partial<Record<JupiterSymbol, JupiterPerSymbolStats>> = {};
+/**
+ * One symbol's scan result, as stored in KV (jupiter:SOL etc.) and in the
+ * in-memory mirror. `whales` are the symbol's positions ranked by distance
+ * to liquidation, capped at JUP_STORE_PER_SYMBOL — the board takes SOL 6
+ * and BTC+ETH 4 combined from these, exactly as the old full-board hunt
+ * did. A failure is stored the same way, with `error` set and no whales,
+ * so the symbol is retried after JUP_FAIL_RETRY_MS instead of hammering
+ * a failing RPC every 15s poll.
+ */
+export interface JupiterSymbolCache {
+  symbol: JupiterSymbol;
+  checkedAt: string; // ISO
+  whales: RealPosition[];
+  scanned: number;
+  open: number;
+  skippedClosed: number;
+  skippedBadDecode: number;
+  topSizeUsd: number;
+  error?: string;
+}
+
+/** In-memory mirror of the per-symbol KV cache — the fallback when KV is
+ * absent, and the read-through for the sync paths. Never the source of
+ * truth on Vercel; KV is. */
+const mirror = new Map<JupiterSymbol, JupiterSymbolCache>();
+/** Symbols with a scan scheduled by this instance and not yet finished —
+ * stops a second schedule of the same symbol where there is no KV lease
+ * (local dev, single long-lived instance). */
+const inflight = new Set<JupiterSymbol>();
+
+/** Test seam: clear the in-memory mirror between tests. */
+export function __resetJupiterStateForTests(): void {
+  mirror.clear();
+  inflight.clear();
+  jupWarned = false;
+}
+
+let jupWarned = false;
+/** One-line warning on the first KV fallback only — never on every call. */
+function warnJupOnce(reason: string) {
+  if (jupWarned) return;
+  jupWarned = true;
+  console.warn(`[jupiter] KV unavailable (${reason}) — using in-memory mirror only`);
+}
+
+/** Fresh = a successful scan inside the 5-minute SWR window. */
+export function isJupiterSymbolFresh(c: JupiterSymbolCache | null | undefined, now: number = Date.now()): boolean {
+  if (!c || c.error) return false;
+  const t = Date.parse(c.checkedAt);
+  return isFinite(t) && now - t < JUP_CACHE_MS;
+}
+
+/** A failed scan is retried only after the cooldown. */
+export function isJupiterSymbolCoolingDown(c: JupiterSymbolCache | null | undefined, now: number = Date.now()): boolean {
+  if (!c?.error) return false;
+  const t = Date.parse(c.checkedAt);
+  return isFinite(t) && now - t < JUP_FAIL_RETRY_MS;
+}
+
+function parseSymbolCache(value: unknown): JupiterSymbolCache | null {
+  if (!value) return null;
+  let obj: unknown = value;
+  if (typeof value === "string") {
+    try {
+      obj = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (typeof obj !== "object" || obj === null) return null;
+  const o = obj as Partial<JupiterSymbolCache>;
+  if (typeof o.symbol !== "string" || typeof o.checkedAt !== "string" || !Array.isArray(o.whales)) return null;
+  return o as JupiterSymbolCache;
+}
+
+/**
+ * Pure: merge per-symbol caches into the board's JupiterHuntResult.
+ * Status: "ready" only when all three symbols are fresh; "unavailable"
+ * only when the scan failed and nothing is cached (no whales at all and
+ * a recorded error, with no scan in flight); "scanning" otherwise.
+ * The SOL 6 / other 4 caps mirror the old full-board hunt exactly.
+ */
+export function buildJupiterResult(
+  caches: Partial<Record<JupiterSymbol, JupiterSymbolCache>>,
+  scanRunning: boolean,
+  now: number = Date.now(),
+): JupiterHuntResult {
   let scannedPositions = 0;
   let openPositions = 0;
   let skippedClosed = 0;
   let skippedBadDecode = 0;
-  const candidates: Array<{
-    authority: string;
-    symbol: JupiterSymbol;
-    side: Side;
-    entry: number;
-    liquidation: number;
-    positionValueUsd: number;
-    riskState: null;
-    riskTier: null;
-    venue: "jupiter";
-    mark: number;
-  }> = [];
-
+  const perSymbol: Partial<Record<JupiterSymbol, JupiterPerSymbolStats>> = {};
+  let checkedAt = new Date(now).toISOString();
+  let newest = 0;
+  const solRanked: RealPosition[] = [];
+  const otherRanked: RealPosition[] = [];
   for (const symbol of JUP_SYMBOLS) {
-    const mark = marks[symbol];
-    if (!mark || !isFinite(mark) || mark <= 0) {
-      perSymbol[symbol] = { scanned: 0, open: 0, topSizeUsd: 0, error: `no live ${symbol} mark` };
-      continue;
+    const c = caches[symbol];
+    if (!c) continue;
+    const t = Date.parse(c.checkedAt);
+    if (isFinite(t) && t > newest) {
+      newest = t;
+      checkedAt = c.checkedAt;
     }
-    let scan: Awaited<ReturnType<typeof scanSymbol>>;
-    try {
-      scan = await scanSymbol(conn, symbol);
-      scannedPositions += scan.scanned;
-      openPositions += scan.open;
-      skippedClosed += scan.scanned - scan.open;
-      perSymbol[symbol] = {
-        scanned: scan.scanned,
-        open: scan.open,
-        topSizeUsd: scan.top[0]?.sizeUsd ?? 0,
-      };
-      // Decode the largest open positions, in small batches. A failed
-      // batch must not kill the whole hunt — record it and move on.
-      // Each batch gets ONE retry after 1s: getMultipleAccountsInfo
-      // fails intermittently ("fetch failed") on the egress path, and the
-      // retry usually lands. A short pause between batches keeps the
-      // keyed endpoint from rate-limiting the burst.
-      for (let i = 0; i < scan.top.length; i += JUP_DECODE_BATCH) {
-        const batch = scan.top.slice(i, i + JUP_DECODE_BATCH);
-        let infos: Awaited<ReturnType<typeof conn.getMultipleAccountsInfo>> | null = null;
-        let batchError: string | null = null;
-        for (let attempt = 0; attempt < 2 && !infos; attempt++) {
-          if (attempt > 0) await new Promise((r) => setTimeout(r, 1000));
-          try {
-            infos = await withTimeout(
-              conn.getMultipleAccountsInfo(batch.map((b) => new PublicKey(b.pubkey))),
-              JUP_SCAN_TIMEOUT_MS,
-              `Jupiter ${symbol} decode batch`,
-            );
-          } catch (e) {
-            batchError = e instanceof Error ? e.message : "unknown";
-          }
-        }
-        if (!infos) {
-          perSymbol[symbol]!.error = `decode batch failed: ${batchError ?? "unknown"}`;
-          skippedBadDecode += batch.length;
-          continue;
-        }
-        if (i + JUP_DECODE_BATCH < scan.top.length) {
-          await new Promise((r) => setTimeout(r, 250));
-        }
-        for (let j = 0; j < batch.length; j++) {
-          const info = infos[j];
-          if (!info) {
-            skippedBadDecode++;
-            continue;
-          }
-          const raw = decodeJupiterPosition(batch[j].pubkey, info.data as Buffer);
-          if (!raw) {
-            skippedBadDecode++;
-            continue;
-          }
-          if (raw.custody !== JUP_CUSTODIES[symbol]) {
-            skippedBadDecode++;
-            continue;
-          }
-          candidates.push({
-            authority: raw.owner,
-            symbol,
-            side: raw.side,
-            entry: raw.price,
-            liquidation: jupiterLiquidationPrice(raw.price, raw.collateralUsd, raw.sizeUsd, raw.side),
-            positionValueUsd: raw.sizeUsd,
-            riskState: null,
-            riskTier: null,
-            venue: "jupiter",
-            mark,
-          });
-        }
-      }
-    } catch (e) {
-      perSymbol[symbol] = {
-        scanned: 0,
-        open: 0,
-        topSizeUsd: 0,
-        error: e instanceof Error ? e.message : "scan failed",
-      };
-      continue;
+    if (!c.error) {
+      if (symbol === "SOL") solRanked.push(...c.whales);
+      else otherRanked.push(...c.whales);
     }
+    scannedPositions += c.scanned;
+    openPositions += c.open;
+    skippedClosed += c.skippedClosed;
+    skippedBadDecode += c.skippedBadDecode;
+    perSymbol[symbol] = {
+      scanned: c.scanned,
+      open: c.open,
+      topSizeUsd: c.topSizeUsd,
+      ...(c.error ? { error: c.error } : {}),
+    };
   }
-
-  const ranked = rankPositions(candidates);
-  const sol = ranked.filter((r) => r.symbol === "SOL").slice(0, JUP_WANT_SOL);
-  const other = ranked.filter((r) => r.symbol !== "SOL").slice(0, JUP_WANT_OTHER);
-  // rankPositions spreads the candidates through, so venue / risk fields
-  // survive; the slices are RealPosition[] already.
-  const whales: RealPosition[] = [...sol, ...other];
-  const status = whales.length > 0 || openPositions > 0 ? "ready" : "unavailable";
+  // Same selection as the old full-board hunt: SOL top 6, other markets
+  // top 4 combined, each by distance to liquidation.
+  const byDistance = (a: RealPosition, b: RealPosition) => a.distancePct - b.distancePct;
+  const whales: RealPosition[] = [
+    ...solRanked.sort(byDistance).slice(0, JUP_WANT_SOL),
+    ...otherRanked.sort(byDistance).slice(0, JUP_WANT_OTHER),
+  ];
+  const freshCount = JUP_SYMBOLS.filter((s) => isJupiterSymbolFresh(caches[s], now)).length;
+  const anyError = JUP_SYMBOLS.some((s) => !!caches[s]?.error);
+  let status: JupiterHuntResult["status"];
+  if (freshCount === JUP_SYMBOLS.length) status = "ready";
+  else if (whales.length === 0 && anyError && !scanRunning) status = "unavailable";
+  else status = "scanning";
   return {
     status,
     whales,
@@ -374,58 +416,259 @@ async function runJupiterHunt(
   };
 }
 
-// Stale-while-revalidate: the scan is slow (~44s/symbol on Helius), so the
-// route never awaits it — first call returns "scanning" and starts the
-// refresh in the background; later calls return the cached result.
-let jupCache: { at: number; result: JupiterHuntResult } | null = null;
-let jupRefresh: Promise<JupiterHuntResult> | null = null;
-
-export function getJupiterHunt(
-  marks: Record<string, number>,
-): JupiterHuntResult {
-  const now = Date.now();
-  if (jupCache && now - jupCache.at < JUP_CACHE_MS) {
-    // Preserve the cached result's own status — a failed scan cached as
-    // "unavailable" must NOT be re-reported as "ready" with 0 positions.
-    // (Bug found live 2026-12-07: a 429-failed scan showed as ready/0.)
-    return { ...jupCache.result };
+/**
+ * Scan one symbol end to end: fetch sizeUsd for every Position account in
+ * the custody, decode the largest open ones, rank by distance to
+ * liquidation. Throws on failure — the caller records the failure.
+ * Decoding and ranking are unchanged from the old full-board hunt.
+ */
+async function scanOneSymbol(
+  conn: Connection,
+  symbol: JupiterSymbol,
+  mark: number,
+  budgetMs: number,
+): Promise<JupiterSymbolCache> {
+  const checkedAt = new Date().toISOString();
+  const scan = await scanSymbol(conn, symbol, budgetMs);
+  const candidates: Array<{
+    authority: string;
+    symbol: JupiterSymbol;
+    side: Side;
+    entry: number;
+    liquidation: number;
+    positionValueUsd: number;
+    riskState: null;
+    riskTier: null;
+    venue: "jupiter";
+    mark: number;
+  }> = [];
+  let skippedBadDecode = 0;
+  // Decode the largest open positions, in small batches. A failed batch
+  // must not kill the symbol scan — record it and move on. Each batch
+  // gets ONE retry after 1s: getMultipleAccountsInfo fails intermittently
+  // ("fetch failed") on the egress path, and the retry usually lands.
+  // A short pause between batches keeps the keyed endpoint from
+  // rate-limiting the burst.
+  for (let i = 0; i < scan.top.length; i += JUP_DECODE_BATCH) {
+    const batch = scan.top.slice(i, i + JUP_DECODE_BATCH);
+    let infos: Awaited<ReturnType<typeof conn.getMultipleAccountsInfo>> | null = null;
+    for (let attempt = 0; attempt < 2 && !infos; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 1000));
+      try {
+        infos = await withTimeout(
+          conn.getMultipleAccountsInfo(batch.map((b) => new PublicKey(b.pubkey))),
+          JUP_DECODE_BUDGET_MS,
+          `Jupiter ${symbol} decode batch`,
+        );
+      } catch {
+        // A failed batch must not kill the symbol scan — counted below.
+      }
+    }
+    if (!infos) {
+      skippedBadDecode += batch.length;
+      continue;
+    }
+    if (i + JUP_DECODE_BATCH < scan.top.length) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    for (let j = 0; j < batch.length; j++) {
+      const info = infos[j];
+      if (!info) {
+        skippedBadDecode++;
+        continue;
+      }
+      const raw = decodeJupiterPosition(batch[j].pubkey, info.data as Buffer);
+      if (!raw) {
+        skippedBadDecode++;
+        continue;
+      }
+      if (raw.custody !== JUP_CUSTODIES[symbol]) {
+        skippedBadDecode++;
+        continue;
+      }
+      candidates.push({
+        authority: raw.owner,
+        symbol,
+        side: raw.side,
+        entry: raw.price,
+        liquidation: jupiterLiquidationPrice(raw.price, raw.collateralUsd, raw.sizeUsd, raw.side),
+        positionValueUsd: raw.sizeUsd,
+        riskState: null,
+        riskTier: null,
+        venue: "jupiter",
+        mark,
+      });
+    }
   }
-  if (!jupRefresh) {
-    jupRefresh = runJupiterHunt(marks)
-      .then((r) => {
-        jupCache = { at: Date.now(), result: r };
-        jupRefresh = null;
-        return r;
-      })
-      .catch((e) => {
-        jupRefresh = null;
-        const failed: JupiterHuntResult = {
-          status: "unavailable",
+  const ranked = rankPositions(candidates);
+  return {
+    symbol,
+    checkedAt,
+    whales: ranked.slice(0, JUP_STORE_PER_SYMBOL),
+    scanned: scan.scanned,
+    open: scan.open,
+    skippedClosed: scan.scanned - scan.open,
+    skippedBadDecode,
+    topSizeUsd: scan.top[0]?.sizeUsd ?? 0,
+  };
+}
+
+/** Live scan for one symbol (the default `scan` implementation). */
+async function defaultScan(symbol: JupiterSymbol, mark: number): Promise<JupiterSymbolCache> {
+  const conn = new Connection(MAINNET_RPC_URL, "confirmed");
+  return scanOneSymbol(conn, symbol, mark, JUP_SYMBOL_BUDGET_MS);
+}
+
+/**
+ * Schedule post-response work. On Vercel, waitUntil keeps the function
+ * alive for the scan after the response is sent (the old floating promise
+ * was frozen at that point). Off Vercel it is a no-op and the promise
+ * runs detached in the long-lived process. Never throws.
+ */
+function defaultSchedule(task: () => Promise<void>): void {
+  const p = task();
+  p.catch(() => {});
+  try {
+    waitUntil(p);
+  } catch {
+    // No request context — the promise already runs detached.
+  }
+}
+
+async function saveSymbolCache(store: KvStore | null, record: JupiterSymbolCache): Promise<void> {
+  mirror.set(record.symbol, record);
+  if (!store) return;
+  try {
+    await store.set(jupCacheKey(record.symbol), JSON.stringify(record));
+  } catch (e) {
+    warnJupOnce(e instanceof Error ? e.message : String(e));
+  }
+}
+
+export type JupiterScanFn = (symbol: JupiterSymbol, mark: number) => Promise<JupiterSymbolCache>;
+
+export interface JupiterHuntOptions {
+  /** KV store override (tests). Default: getKvStore(); null = KV absent. */
+  store?: KvStore | null;
+  /** Scan implementation override (tests). Default: live on-chain scan. */
+  scan?: JupiterScanFn;
+  /** Post-response scheduler override (tests). Default: waitUntil. */
+  schedule?: (task: () => Promise<void>) => void;
+  /** Clock override (tests). Default: Date.now(). */
+  now?: number;
+}
+
+/**
+ * Resumable Jupiter hunt. Loads each symbol's cached result (KV, then
+ * the in-memory mirror), returns the best board available immediately,
+ * and advances at most ONE stale symbol: the first stale symbol with a
+ * live mark, guarded by a KV lease so two instances never scan the same
+ * symbol at once. The scan runs after the response via waitUntil and
+ * saves its result to KV, so the next poll (15s) picks it up — the board
+ * completes over a few polls instead of freezing mid-scan. Never throws
+ * and never blocks on the scan; without KV it runs on the mirror only.
+ */
+export async function getJupiterHunt(
+  marks: Record<string, number>,
+  opts: JupiterHuntOptions = {},
+): Promise<JupiterHuntResult> {
+  const now = opts.now ?? Date.now();
+  const store = opts.store === undefined ? getKvStore() : opts.store;
+  const caches: Partial<Record<JupiterSymbol, JupiterSymbolCache>> = {};
+  for (const symbol of JUP_SYMBOLS) {
+    let cached: JupiterSymbolCache | null = null;
+    if (store) {
+      try {
+        cached = parseSymbolCache(await store.get(jupCacheKey(symbol)));
+      } catch (e) {
+        warnJupOnce(e instanceof Error ? e.message : String(e));
+        cached = null;
+      }
+    }
+    if (!cached) cached = mirror.get(symbol) ?? null;
+    if (cached) {
+      caches[symbol] = cached;
+      mirror.set(symbol, cached);
+    }
+  }
+  // Advance at most ONE stale symbol: iterate SOL -> BTC -> ETH, skipping
+  // fresh symbols, failures in cooldown, symbols this instance is already
+  // scanning, and symbols whose KV lease another instance holds. The
+  // cooldown rotates past a repeatedly-failing symbol so the other
+  // symbols still complete instead of blocking behind it.
+  let scanRunning = inflight.size > 0;
+  for (const symbol of JUP_SYMBOLS) {
+    const mark = marks[symbol];
+    if (inflight.has(symbol)) {
+      scanRunning = true; // this instance is already scanning it
+      continue;
+    }
+    if (isJupiterSymbolFresh(caches[symbol], now) || isJupiterSymbolCoolingDown(caches[symbol], now)) continue;
+    if (!mark || !isFinite(mark) || mark <= 0) continue;
+    // Mark in-flight synchronously, before the lease await — the check +
+    // add run in one synchronous block, so a concurrent call in this
+    // instance sees it and picks the next symbol instead of duplicating.
+    inflight.add(symbol);
+    // Lease: SET NX EX — only the instance that wins scans this symbol.
+    let leased = false;
+    if (store) {
+      try {
+        leased = (await store.set(jupLeaseKey(symbol), String(now), { nx: true, ex: JUP_LEASE_TTL_S })) === "OK";
+      } catch (e) {
+        // KV unreachable — fall back to the in-flight set as the guard
+        // and still run the scan; the mirror keeps the board working.
+        warnJupOnce(e instanceof Error ? e.message : String(e));
+        leased = true;
+      }
+    } else {
+      leased = true; // No KV (local dev): the in-flight set is the guard.
+    }
+    if (!leased) {
+      // Another instance holds the lease — try the next symbol.
+      inflight.delete(symbol);
+      scanRunning = true;
+      continue;
+    }
+    // Won the lease: schedule this symbol's scan after the response.
+    scanRunning = true;
+    const scan = opts.scan ?? defaultScan;
+    const task = async (): Promise<void> => {
+      try {
+        const record = await scan(symbol, mark);
+        await saveSymbolCache(store, record);
+      } catch (e) {
+        const failed: JupiterSymbolCache = {
+          symbol,
+          checkedAt: new Date(now).toISOString(),
           whales: [],
-          scannedPositions: 0,
-          openPositions: 0,
+          scanned: 0,
+          open: 0,
           skippedClosed: 0,
           skippedBadDecode: 0,
-          perSymbol: {},
-          error: e instanceof Error ? e.message : "Jupiter scan failed",
-          checkedAt: new Date().toISOString(),
+          topSizeUsd: 0,
+          error: e instanceof Error ? e.message : "scan failed",
         };
-        // Log the refresh failure server-side — the route never blocks on
-        // the scan, so without this the failure is invisible.
-        console.error("[jupiter] background scan failed:", failed.error);
-        jupCache = { at: Date.now(), result: failed };
-        return failed;
-      });
+        await saveSymbolCache(store, failed);
+      } finally {
+        inflight.delete(symbol);
+        // Best-effort lease release; the TTL covers a killed task.
+        if (store) {
+          try {
+            await store.del(jupLeaseKey(symbol));
+          } catch {
+            // ignore — the lease expires on its own
+          }
+        }
+      }
+    };
+    const schedule = opts.schedule ?? defaultSchedule;
+    try {
+      schedule(task);
+    } catch {
+      // Scheduler unavailable — run detached rather than lose the scan.
+      void task().catch(() => {});
+    }
+    break; // at most one symbol per invocation
   }
-  if (jupCache) return { ...jupCache.result };
-  return {
-    status: "scanning",
-    whales: [],
-    scannedPositions: 0,
-    openPositions: 0,
-    skippedClosed: 0,
-    skippedBadDecode: 0,
-    perSymbol: {},
-    checkedAt: new Date().toISOString(),
-  };
+  return buildJupiterResult(caches, scanRunning, now);
 }

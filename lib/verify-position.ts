@@ -37,10 +37,10 @@ export async function verifySolPosition(wallet: string): Promise<VerifiedPositio
   } catch {
     // fall through to Jupiter
   }
-  // 2. Jupiter Perps — the cached background scan (never blocks).
+  // 2. Jupiter Perps — the cached KV-backed scan (never blocks).
   try {
     const solMark = await phoenixMarkPrice("SOL");
-    const jw = getJupiterHunt({ SOL: solMark }).whales.find((w) => w.authority === wallet && w.symbol === "SOL");
+    const jw = (await getJupiterHunt({ SOL: solMark })).whales.find((w) => w.authority === wallet && w.symbol === "SOL");
     if (jw && ok(jw.entry) && ok(jw.liquidation)) {
       return { side: jw.side, entry: jw.entry, liquidation: jw.liquidation, leverage: jw.leverage, venue: "jupiter", demo: false };
     }
