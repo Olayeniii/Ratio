@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { EXPLORER_TX } from "@/lib/constants";
-import { evaluateWindowKeeper } from "@/lib/keeper";
+import { evaluateWindowKeeper, keeperCutoffStatus } from "@/lib/keeper";
 import { getMarket, markResolved } from "@/lib/markets";
 import { getSettlementPrice } from "@/lib/pyth";
 import { windowPath } from "@/lib/pyth-history";
@@ -75,6 +75,29 @@ export async function POST(req: NextRequest) {
       : null,
   });
   if (!decision.canResolve || !decision.winner) {
+    // Keeper cutoff: unresolved 15+ min past the deadline with incomplete
+    // coverage is flagged for manual review — still refused, never resolved.
+    const cutoff = keeperCutoffStatus({
+      market: meta,
+      now,
+      path,
+      push: settlement
+        ? { price: settlement.price, publishTime: new Date(settlement.publishTime * 1000), source: settlement.source }
+        : null,
+    });
+    if (cutoff.needsManualReview) {
+      return NextResponse.json(
+        {
+          resolved: false,
+          reason: cutoff.reason,
+          marketId,
+          needsManualReview: true,
+          manualReviewStatus: cutoff.status,
+          manualReviewReason: cutoff.reason,
+        },
+        { status: 503 },
+      );
+    }
     return NextResponse.json({ resolved: false, reason: decision.reason, marketId }, { status: 503 });
   }
   const winnerExtreme = path ? (meta.side === "long" ? path.low : path.high) : null;

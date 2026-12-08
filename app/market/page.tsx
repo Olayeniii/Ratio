@@ -33,6 +33,10 @@ interface MarketMeta {
   provenRecord?: boolean;
   claimTxSignature?: string;
   txSignature?: string;
+  /** Keeper cutoff: unresolved 15+ min past deadline, incomplete coverage. */
+  needsManualReview?: boolean;
+  manualReviewStatus?: string | null;
+  manualReviewReason?: string | null;
 }
 
 interface TradeResult {
@@ -464,6 +468,7 @@ function MarketInner() {
         loadMeta();
       } else {
         setKeeper({ status: "KEEPER CHECK", detail: j.reason ?? "Keeper checked — not resolved yet." });
+        if (j.needsManualReview) loadMeta();
       }
     } catch (e) {
       setKeeper({ status: "KEEPER CHECK", detail: `Keeper poll failed: ${e instanceof Error ? e.message : String(e)}` });
@@ -687,6 +692,16 @@ function MarketInner() {
           Whale closing early changes nothing — the price rule decides.
         </p>
       </Card>
+
+      {/* Keeper cutoff: unresolved 15+ min past deadline, incomplete coverage. */}
+      {meta && !meta.resolved && meta.needsManualReview && (
+        <Card aria-label="Unresolved — needs manual review" role="status" className="mt-4 border-line bg-panel2 p-4">
+          <p className="text-[13px] font-bold">Unresolved — needs manual review</p>
+          <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
+            {meta.manualReviewReason ?? "Price history for the market window is still incomplete."}
+          </p>
+        </Card>
+      )}
 
       {/* Live prices */}
       <section aria-label="Prices" className="mt-5 grid grid-cols-2 gap-2">
