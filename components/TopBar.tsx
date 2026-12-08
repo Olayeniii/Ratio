@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { Activity } from "lucide-react";
+import { Activity, Menu } from "lucide-react";
 import Badge from "@/components/ui/Badge";
+import MobileDrawer from "@/components/MobileDrawer";
 import WalletConnectButton from "@/components/WalletConnectButton";
 import { TopBarSkeleton } from "@/components/ui/Skeleton";
 import { tickChange } from "@/lib/position";
@@ -26,6 +27,7 @@ import { tickChange } from "@/lib/position";
  */
 export default function TopBar() {
   const { connected } = useWallet();
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [price, setPrice] = useState<number | null>(null);
   const [ageSecs, setAgeSecs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +65,22 @@ export default function TopBar() {
   }, [load]);
 
   return (
+    <>
     <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border border-line bg-panel px-3 py-2.5 shadow-card sm:gap-x-3 sm:px-4">
+      {/* Burger — mobile only (md:hidden). The bottom tab bar keeps its 5
+          tabs; this opens the overflow drawer for what the bar cannot fit
+          (above all "How it works", which is otherwise unreachable on
+          phones). Left of the logo so it is thumb-reachable and obvious. */}
+      <button
+        type="button"
+        onClick={() => setDrawerOpen(true)}
+        aria-label="Open menu"
+        aria-expanded={drawerOpen}
+        aria-controls="mobile-drawer"
+        className="flex shrink-0 items-center justify-center rounded-lg border border-line bg-panel2 p-2 text-bone hover:bg-panel focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60 md:hidden"
+      >
+        <Menu className="h-[22px] w-[22px]" aria-hidden />
+      </button>
       {/* Logo at the top left of the bar on phones only — the sidebar is
           hidden below sm, so the bar is the only chrome. Symbol only (the
           full lockup + price + LIVE do not fit one 390px row); the sidebar
@@ -145,5 +162,7 @@ export default function TopBar() {
         </span>
       )}
     </div>
+    <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+    </>
   );
 }
