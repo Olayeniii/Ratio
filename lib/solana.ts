@@ -53,15 +53,15 @@ export function readClient(): { client: PmAmmClient; connection: Connection } {
   return { client, connection };
 }
 
-export async function fundViaFaucet(pubkey: string): Promise<{ ok: boolean; signature?: string; error?: string }> {
+export async function fundViaFaucet(pubkey: string): Promise<{ ok: boolean; signature?: string; error?: string; status?: number }> {
   const res = await fetch(FAUCET_URL, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ wallet: pubkey }),
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) return { ok: false, error: body?.error || `Faucet returned ${res.status}` };
-  return { ok: true, signature: body.signature as string | undefined };
+  if (!res.ok) return { ok: false, error: body?.error || `Faucet returned ${res.status}`, status: res.status };
+  return { ok: true, signature: body.signature as string | undefined, status: res.status };
 }
 
 /**

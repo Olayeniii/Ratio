@@ -8,6 +8,7 @@ import { IconBurner, IconHunt, IconKeeper, IconLiquidation, IconSurvive, IconTra
 import { MarketSkeleton } from "@/components/ui/Skeleton";
 import { Card } from "@/components/ui/Card";
 import BlinkShareButton from "@/components/BlinkShareButton";
+import GetMusdcButton from "@/components/GetMusdcButton";
 import ResolveRuleCard from "@/components/ResolveRuleCard";
 import Button from "@/components/ui/Button";
 import WalletConnectButton from "@/components/WalletConnectButton";
@@ -775,6 +776,8 @@ function MarketInner() {
                 {walletTrading ? "Waiting for your wallet…" : `Bet ${tradeSide === "yes" ? "REKT" : "SURVIVE"} · 5 mUSDC with your wallet`}
               </Button>
             </div>
+            {/* Connected wallets need mUSDC to bet — one click from the faucet. */}
+            <GetMusdcButton />
           </>
         )}
         {walletError && (

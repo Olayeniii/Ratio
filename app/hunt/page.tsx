@@ -1,19 +1,23 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Check } from "lucide-react";
 import { IconHunt } from "@/components/icons";
 import Button from "@/components/ui/Button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import DistanceGauge from "@/components/DistanceGauge";
+import TopWhalesBoard, { formatPositionSize, type Board, type Whale } from "@/components/TopWhalesBoard";
 import { RektCardSkeleton } from "@/components/ui/Skeleton";
+import type { HuntWalletResult } from "@/lib/hunt";
 import {
   deadlineLabel,
   distancePct,
+  isValidSolanaAddress,
   nextFriday8pmUTC,
   truncAddress,
 } from "@/lib/liquidation";
-import { parsePositionParams, snapshotLabel } from "@/lib/position";
+import { buildPositionParams, parsePositionParams, snapshotLabel } from "@/lib/position";
 import { DEMO_DURATION_SECS, isBettableSymbol } from "@/lib/constants";
 
 type DeadlineChoice = "friday" | "demo";
@@ -116,33 +120,11 @@ function HuntInner() {
   };
 
   // No snapshot — e.g. landed here from the Position Reports nav item.
-  // Honest empty state: this page shows the report for a real position,
-  // so point at the two ways to get one. Never invent a position.
+  // Reports is a landing, not a dead end: the live whale board plus a
+  // hunt-a-wallet input, so a report is one tap away (Esta 2026-12-08:
+  // tapping Reports and landing on an empty page felt broken).
   if (!valid) {
-    return (
-      <main className="mx-auto w-full max-w-[720px] pt-6">
-        <button onClick={() => router.push("/")} className="flex items-center gap-1.5 font-mono text-[12px] text-dim hover:text-bone">
-          <ArrowLeft className="h-4 w-4" aria-hidden /> Back to Hunter
-        </button>
-        <div className="mt-6 border border-line bg-panel p-5" role="status">
-          <p className="flex items-center gap-2 text-[15px] font-bold">
-            <IconHunt className="h-5 w-5 text-eruption" />
-            No position report yet.
-          </p>
-          <p className="mt-2 font-mono text-[12px] leading-relaxed text-dim">
-            It needs a real position to report on.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button size="md" onClick={() => router.push("/")}>
-              Hunt a wallet
-            </Button>
-            <Button size="md" variant="secondary" onClick={() => router.push("/top-whales")}>
-              Pick from Top Whales
-            </Button>
-          </div>
-        </div>
-      </main>
-    );
+    return <HuntLanding />;
   }
 
   // Defense in depth: this card prices off the live mark for the
@@ -322,6 +304,273 @@ function HuntInner() {
             : "Liquidation price and distance are estimates — the venue's figure, not a guarantee."}
         </p>
       </section>
+    </main>
+  );
+}
+
+/**
+ * Reports landing — shown when /hunt has no position snapshot (e.g.
+ * opened straight from the Reports nav item). Same live whale board as
+ * /top-whales plus the hunt-a-wallet input, so a position report is one
+ * tap away instead of an empty page. Tapping a whale navigates to
+ * /hunt with that whale's snapshot params — the same route, so the
+ * report view above renders for it. Nothing is invented: a wallet with
+ * no positions gets the honest empty, never a fabricated what-if.
+ */
+function HuntLanding() {
+  const router = useRouter();
+  const [board, setBoard] = useState<Board | null>(null);
+  const [boardError, setBoardError] = useState<string | null>(null);
+  const [addr, setAddr] = useState("");
+  const [addrError, setAddrError] = useState<string | null>(null);
+  const [hunting, setHunting] = useState(false);
+  const [huntResult, setHuntResult] = useState<HuntWalletResult | null>(null);
+  const [huntEmpty, setHuntEmpty] = useState(false);
+
+  const loadBoard = useCallback(async () => {
+    setBoardError(null);
+    try {
+      const res = await fetch("/api/whales", { signal: AbortSignal.timeout(25_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const j: Board = await res.json();
+      setBoard(j);
+    } catch {
+      // Keep showing the last board if we have one; only error when empty.
+      setBoardError("Whale board unavailable right now — retrying.");
+      setTimeout(() => void loadBoardRef.current?.(), 15_000);
+    }
+  }, []);
+  const loadBoardRef = useRef(loadBoard);
+  loadBoardRef.current = loadBoard;
+
+  // Same polling as /top-whales: cold start answers DEMO + "scanning"
+  // while the live hunt runs — poll every 15s until a real board lands.
+  useEffect(() => {
+    if (board?.huntStatus !== "scanning" && board?.source !== "demo") return;
+    const t = setTimeout(() => void loadBoard(), 15_000);
+    return () => clearTimeout(t);
+  }, [board, loadBoard]);
+
+  useEffect(() => {
+    void loadBoard();
+  }, [loadBoard]);
+
+  // The Jupiter scan runs in the background — re-fetch once after 45s so
+  // the merged board appears without a manual refresh.
+  useEffect(() => {
+    if (board?.jupiterStatus !== "scanning") return;
+    const t = setTimeout(() => void loadBoard(), 45_000);
+    return () => clearTimeout(t);
+  }, [board?.jupiterStatus, loadBoard]);
+
+  const mark = board?.markPrice ?? null;
+
+  const openReport = (snap: {
+    walletAddress: string;
+    symbol: string;
+    side: "long" | "short";
+    entry: number;
+    liquidation: number;
+    leverage: number;
+    live: boolean;
+    venue?: "phoenix" | "jupiter";
+    snapshotAt: string;
+  }) => {
+    router.push(`/hunt?${buildPositionParams(snap).toString()}`);
+  };
+
+  const huntWhale = (w: Whale) => {
+    openReport({
+      walletAddress: w.walletAddress,
+      symbol: w.symbol,
+      side: w.side,
+      entry: w.entry,
+      liquidation: w.liquidation,
+      leverage: w.leverage,
+      live: !w.demo,
+      venue: w.venue,
+      snapshotAt: board?.checkedAt ?? new Date().toISOString(),
+    });
+  };
+
+  /** Open a LIVE Rekt Card for one real looked-up position. */
+  const huntFound = (p: HuntWalletResult["positions"][number], checkedAt: string) => {
+    openReport({
+      walletAddress: p.authority,
+      symbol: p.symbol,
+      side: p.side,
+      entry: p.entry,
+      liquidation: p.liquidation,
+      leverage: p.leverage,
+      live: true,
+      venue: p.venue,
+      snapshotAt: checkedAt,
+    });
+  };
+
+  /** The real hunt: look the wallet up on Phoenix + Jupiter Perps. */
+  const huntManual = async () => {
+    const a = addr.trim();
+    if (!isValidSolanaAddress(a)) {
+      setAddrError("That is not a valid Solana address — 32 bytes, base58.");
+      return;
+    }
+    setAddrError(null);
+    setHuntResult(null);
+    setHuntEmpty(false);
+    setHunting(true);
+    try {
+      const res = await fetch(`/api/hunt?wallet=${encodeURIComponent(a)}`);
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error ?? `Wallet lookup failed (${res.status})`);
+      const result = j as HuntWalletResult;
+      if (result.positions.length === 0) {
+        // Honest empty — never a fabricated what-if.
+        setHuntResult(result);
+        setHuntEmpty(true);
+        return;
+      }
+      if (result.positions.length === 1) {
+        huntFound(result.positions[0], result.checkedAt);
+        return;
+      }
+      // Several positions: let the judge pick, closest to rekt first.
+      setHuntResult(result);
+    } catch (e) {
+      setAddrError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setHunting(false);
+    }
+  };
+
+  return (
+    <main>
+      <header className="mt-6">
+        <p className="font-mono text-[11px] uppercase tracking-wider text-dim">
+          Live intelligence · Phoenix + Jupiter Perps
+        </p>
+        <h1 className="mt-2 text-[40px] font-extrabold leading-none tracking-tight">
+          <span className="text-bone">Position</span>{" "}
+          <span className="text-eruption">Reports.</span>
+        </h1>
+        <p className="mt-2 max-w-[560px] text-[14px] leading-relaxed text-ash">
+          Pick a whale below, or hunt a wallet — the report loads right here.
+        </p>
+      </header>
+
+      <Card aria-label="Hunt a wallet" className="mt-6">
+        <CardHeader>
+          <CardTitle>
+            <label htmlFor="report-wallet" className="flex items-center gap-2">
+              <IconHunt className="h-4 w-4 text-eruption" />
+              Enter Solana wallet address to hunt…
+            </label>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="mt-3 flex gap-2">
+            <input
+              id="report-wallet"
+              value={addr}
+              onChange={(e) => {
+                setAddr(e.target.value);
+                setAddrError(null);
+                setHuntResult(null);
+                setHuntEmpty(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") huntManual();
+              }}
+              placeholder="ER69VSnHdKoJPxPYoAYubNtaNKGh1vJ1cKaXzvHFytsH"
+              spellCheck={false}
+              autoComplete="off"
+              className="h-12 min-w-0 flex-1 rounded-lg border border-line bg-ink px-3 font-mono text-[13px] text-bone placeholder:text-dim focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60"
+            />
+            <Button size="lg" onClick={huntManual} loading={hunting} className="shrink-0">
+              {hunting ? "Hunting…" : "Hunt"}
+            </Button>
+          </div>
+          {addrError && (
+            <p role="alert" className="mt-2 font-mono text-[12px] text-lava">
+              {addrError}
+            </p>
+          )}
+          {/* Real lookup results — several positions: pick one, closest first. */}
+          {huntResult !== null && !huntEmpty && huntResult.positions.length > 1 && (
+            <div className="mt-4" role="status" aria-label="Positions found for this wallet">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-dim">
+                {huntResult.positions.length} levered positions found — pick one
+              </p>
+              <ul className="mt-2 space-y-2">
+                {huntResult.positions.map((p) => {
+                  const pMark = huntResult.marks[p.symbol] ?? null;
+                  const bettable = isBettableSymbol(p.symbol);
+                  return (
+                    <li key={`${p.venue}-${p.symbol}-${p.entry}`} className="border border-line bg-ink p-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`font-mono text-[13px] font-bold ${p.side === "long" ? "text-molten" : "text-lava"}`}>
+                          {p.symbol} · {p.side.toUpperCase()} · {p.leverage}x est.
+                        </span>
+                        <span className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] text-dim">
+                          LIVE · {p.venue === "jupiter" ? "JUPITER" : "PHOENIX"}
+                        </span>
+                        <span className="ml-auto font-mono text-[13px] font-bold text-bone">
+                          {formatPositionSize(Math.abs(p.positionValueUsd))} <span className="text-[11px] font-normal text-dim">position</span>
+                        </span>
+                      </div>
+                      <div className="mt-3 grid gap-4 sm:grid-cols-[minmax(0,1fr)_200px] sm:items-start">
+                        <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                          <div>
+                            <dt className="font-mono text-[10px] uppercase tracking-wider text-dim">Entry</dt>
+                            <dd className="mt-0.5 font-mono text-[15px] font-bold text-bone">${p.entry.toFixed(2)}</dd>
+                          </div>
+                          <div>
+                            <dt className="font-mono text-[10px] uppercase tracking-wider text-dim">Mark · live</dt>
+                            <dd className="mt-0.5 font-mono text-[15px] font-bold text-bone">{pMark !== null ? `$${pMark.toFixed(2)}` : "—"}</dd>
+                          </div>
+                          <div>
+                            <dt className="font-mono text-[10px] uppercase tracking-wider text-dim">Liquidation</dt>
+                            <dd className="mt-0.5 font-mono text-[15px] font-bold text-lava">${p.liquidation.toFixed(2)}</dd>
+                          </div>
+                          <div>
+                            <dt className="font-mono text-[10px] uppercase tracking-wider text-dim">Leverage</dt>
+                            <dd className="mt-0.5 font-mono text-[15px] font-bold text-bone">{p.leverage}x <span className="text-[11px] font-normal text-dim">est.</span></dd>
+                          </div>
+                        </dl>
+                        <DistanceGauge distancePct={p.distancePct} mark={pMark} liquidation={p.liquidation} side={p.side} size="md" />
+                      </div>
+                      <div className="mt-3 flex justify-end border-t border-line pt-3">
+                        {bettable ? (
+                          <Button size="sm" onClick={() => huntFound(p, huntResult.checkedAt)}>
+                            Open Rekt Card
+                          </Button>
+                        ) : (
+                          <span className="font-mono text-[11px] text-dim">Leaderboard only</span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+          {/* Honest empty — the wallet holds no levered perps anywhere. */}
+          {huntEmpty && huntResult !== null && (
+            <div className="mt-3 border border-line bg-ink p-3" role="status">
+              <p className="font-mono text-[12px] leading-relaxed text-bone">
+                No levered perp positions found for this wallet on Phoenix or Jupiter Perps.
+              </p>
+              <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
+                Checked {snapshotLabel(huntResult.checkedAt)}
+                {huntResult.phoenix.error ? ` · Phoenix: ${huntResult.phoenix.error}` : ""}
+                {huntResult.jupiter.error ? ` · Jupiter: ${huntResult.jupiter.error}` : ""}
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <TopWhalesBoard board={board} boardError={boardError} mark={mark} onRetry={() => void loadBoard()} onHuntWhale={huntWhale} />
     </main>
   );
 }
