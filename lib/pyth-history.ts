@@ -1,6 +1,7 @@
 /**
- * Pyth price PATH over a market window — off-chain Pyth Benchmarks
- * (TradingView shim, 1-minute candles, public, no key).
+ * Pyth price PATH over a market window — Pyth Pro History
+ * (https://pyth.dourolabs.app/v1/{channel}/history, 1-minute OHLC,
+ * Bearer PYTH_PRO_API_KEY, server-side only).
  *
  * Why: the market rule is "REKT if SOL HITS the liquidation price BEFORE the
  * deadline". A single price read at resolve time cannot answer that — a long
@@ -8,10 +9,20 @@
  * and the outcome must not depend on WHEN someone calls /api/resolve.
  * The window low/high answers it, and is identical no matter who resolves
  * or when.
+ *
+ * History: this used the public Pyth Benchmarks TradingView shim
+ * (benchmarks.pyth.network/v1/shims/tradingview/history). That endpoint was
+ * retired with the Pyth Core upgrade (sunset 2026-08-26) and now returns
+ * 404 everywhere. The replacement is Pyth Pro History, same candle shape,
+ * keyed. The key stays server-side — never logged, never in client code.
  */
-export const PYTH_BENCHMARKS_HISTORY =
-  "https://benchmarks.pyth.network/v1/shims/tradingview/history";
+export const PYTH_PRO_HISTORY_BASE = "https://pyth.dourolabs.app/v1";
+export const PYTH_PRO_CHANNEL = "fixed_rate@200ms";
+export const PYTH_PRO_HISTORY =
+  `${PYTH_PRO_HISTORY_BASE}/${PYTH_PRO_CHANNEL}/history`;
 export const PYTH_SOL_SYMBOL = "Crypto.SOL/USD";
+export const PYTH_BTC_SYMBOL = "Crypto.BTC/USD";
+export const PYTH_ETH_SYMBOL = "Crypto.ETH/USD";
 /** A window counts as fully covered if candles start/end within this slack. */
 export const COVERAGE_SLACK_SECS = 120;
 
@@ -23,7 +34,7 @@ export interface WindowPath {
   bars: number;
   /** true iff candles cover the whole [from, to] window (within slack). */
   complete: boolean;
-  source: "pyth-benchmarks-1m";
+  source: "pyth-pro-history-1m";
 }
 
 interface TvHistory {
@@ -33,7 +44,7 @@ interface TvHistory {
   l?: number[];
 }
 
-/** Pure: reduce TradingView-shim candles to the window's low/high + coverage. */
+/** Pure: reduce TradingView-format candles to the window's low/high + coverage. */
 export function reduceCandles(j: TvHistory, fromSec: number, toSec: number): WindowPath | null {
   if (j?.s !== "ok" || !Array.isArray(j.t) || !Array.isArray(j.h) || !Array.isArray(j.l)) return null;
   let low = Infinity;
@@ -56,17 +67,36 @@ export function reduceCandles(j: TvHistory, fromSec: number, toSec: number): Win
   }
   if (bars === 0) return null;
   const complete = first <= fromSec + COVERAGE_SLACK_SECS && last + 60 >= toSec - COVERAGE_SLACK_SECS;
-  return { low, high, firstBar: first, lastBar: last, bars, complete, source: "pyth-benchmarks-1m" };
+  return { low, high, firstBar: first, lastBar: last, bars, complete, source: "pyth-pro-history-1m" };
 }
 
-export async function windowPath(from: Date, to: Date): Promise<WindowPath | null> {
+export function buildHistoryUrl(symbol: string, fromSec: number, toSec: number): string {
+  return (
+    `${PYTH_PRO_HISTORY}?symbol=${encodeURIComponent(symbol)}` +
+    `&resolution=1&from=${fromSec - 60}&to=${toSec}`
+  );
+}
+
+/**
+ * Fetch the 1-minute window path for a symbol via Pyth Pro History.
+ * Returns null when the key is missing, the request fails, auth is refused
+ * (401/403), or the window has no candles — the keeper refuses on null,
+ * it never resolves wrong.
+ */
+export async function windowPath(
+  from: Date,
+  to: Date,
+  symbol: string = PYTH_SOL_SYMBOL,
+): Promise<WindowPath | null> {
+  const key = process.env.PYTH_PRO_API_KEY;
+  if (!key) return null;
   const fromSec = Math.floor(from.getTime() / 1000);
   const toSec = Math.floor(to.getTime() / 1000);
-  const url =
-    `${PYTH_BENCHMARKS_HISTORY}?symbol=${encodeURIComponent(PYTH_SOL_SYMBOL)}` +
-    `&resolution=1&from=${fromSec - 60}&to=${toSec}`;
   try {
-    const res = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10000) });
+    const res = await fetch(buildHistoryUrl(symbol, fromSec, toSec), {
+      headers: { accept: "application/json", authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(10000),
+    });
     if (!res.ok) return null;
     return reduceCandles((await res.json()) as TvHistory, fromSec, toSec);
   } catch {

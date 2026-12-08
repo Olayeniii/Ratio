@@ -148,17 +148,16 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
 
   return (
     <section aria-label="Top whales" className="mt-6 scroll-mt-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <h2 className="flex items-center gap-2 text-[13px] font-bold uppercase tracking-wider">
-          <IconHunt className="h-4 w-4 text-eruption" />
-          Top Whales
-        </h2>
+      {/* No "Top Whales" section header here — the page already has the
+          "Top Whales." hero title, and the duplicate pushed the cards
+          down (Esta 2026-12-08 08:49). The sort controls sit right. */}
+      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
         {/* On phones the controls stack: count on its own line, sort toggle
             full-width below with the two tabs sharing the row — at 360px
             the count + toggle side by side clipped "Largest position"
             (shell-topbar-fix-mobile-360.png). */}
         <span className="flex w-full flex-col items-start gap-2 sm:w-auto sm:flex-row sm:items-center sm:justify-end">
-          <span className="shrink-0 font-mono text-[11px] text-dim">
+          <span className="shrink-0 font-mono text-[11px] text-ash">
             {board ? (
               `${board.whales.length} ${pluralize(board.whales.length, "wallet")}`
             ) : (
@@ -170,7 +169,7 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
               type="button"
               onClick={() => setSort("distance")}
               aria-pressed={sort === "distance"}
-              className={`flex-1 whitespace-nowrap px-2 py-1 font-mono text-[11px] sm:flex-none sm:px-2.5 ${sort === "distance" ? "bg-eruption font-bold text-white" : "text-dim hover:text-bone"}`}
+              className={`flex-1 whitespace-nowrap px-2 py-1 font-mono text-[11px] sm:flex-none sm:px-2.5 ${sort === "distance" ? "bg-eruption font-bold text-white" : "text-ash hover:text-bone"}`}
             >
               Closest to rekt
             </button>
@@ -178,7 +177,7 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
               type="button"
               onClick={() => setSort("size")}
               aria-pressed={sort === "size"}
-              className={`flex-1 whitespace-nowrap px-2 py-1 font-mono text-[11px] sm:flex-none sm:px-2.5 ${sort === "size" ? "bg-eruption font-bold text-white" : "text-dim hover:text-bone"}`}
+              className={`flex-1 whitespace-nowrap px-2 py-1 font-mono text-[11px] sm:flex-none sm:px-2.5 ${sort === "size" ? "bg-eruption font-bold text-white" : "text-ash hover:text-bone"}`}
             >
               Largest position
             </button>
@@ -186,7 +185,7 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
         </span>
       </div>
       {board && (
-        <p className="mt-1 font-mono text-[11px] text-dim">
+        <p className="mt-1 font-mono text-[11px] text-ash">
           SOL mark {mark !== null ? `$${mark.toFixed(2)}` : "—"} · {snapshotLabel(board.checkedAt)}
           {board.hunt && <> · Phoenix: {board.hunt.scannedFills} fills, {board.hunt.scannedTraders} traders</>}
           {jupiterLine && <> · {jupiterLine}</>}
@@ -194,7 +193,7 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
       )}
       {board && (board.source === "phoenix-live" || board.source === "multi-venue-live") && (
         <>
-          <p className="mt-1 font-mono text-[11px] text-dim">
+          <p className="mt-1 font-mono text-[11px] text-ash">
             <Badge tone="live">LIVE</Badge> Real open positions · SOL rows open a Rekt Card · BTC/ETH leaderboard only
           </p>
           <MethodNote label="How the board works">
@@ -291,7 +290,7 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
                         {!w.demo && w.venue === "jupiter" && <span className="text-[11px] font-normal text-dim"> est.</span>}
                       </td>
                       <td className="px-2 py-2.5"><DistanceCell d={w.d} /></td>
-                      {!compact && <td className="whitespace-nowrap px-2 py-2.5 text-right font-mono text-[11px] text-dim">{updated ?? "—"}</td>}
+                      {!compact && <td className="whitespace-nowrap px-2 py-2.5 text-right font-mono text-[11px] text-ash">{updated ?? "—"}</td>}
                       <td className="px-2 py-2.5 text-right">
                         {bettable ? (
                           compact ? (
@@ -352,7 +351,7 @@ export default function TopWhalesBoard({ board, boardError, mark, onRetry, onHun
                     </span>
                   </span>
                   <span className="mt-2.5 block"><DistanceCell d={w.d} /></span>
-                  <span className="mt-1.5 flex items-center justify-between font-mono text-[11px] text-dim">
+                  <span className="mt-1.5 flex items-center justify-between font-mono text-[11px] text-ash">
                     <span>Updated {updated ? `${updated} UTC` : "—"}</span>
                     {bettable ? (
                       <span className="flex items-center gap-1 text-ash">

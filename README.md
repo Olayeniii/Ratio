@@ -118,8 +118,9 @@ exact reason, before the deadline, without a liquidation price, or without
 usable window evidence.
 
 **Window resolution — the whole window decides, not one price.** The
-keeper reads the Pyth Benchmarks one-minute SOL/USD candles over
-[createdAt, deadline] (`lib/pyth-history.ts`). Any touch of the
+keeper reads the Pyth Pro History one-minute SOL/USD candles over
+[createdAt, deadline] (`lib/pyth-history.ts`, `fixed_rate@200ms` channel,
+Bearer `PYTH_PRO_API_KEY`, server-side only). Any touch of the
 liquidation price in the window resolves REKT (window low for a long,
 high for a short) — a wick to the liq on Wednesday still counts on
 Friday. SURVIVE needs the full window covered with no touch. If the

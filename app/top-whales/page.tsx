@@ -2,8 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import TopWhalesBoard, { type Board, type Whale } from "@/components/TopWhalesBoard";
 import { buildPositionParams } from "@/lib/position";
 
@@ -80,11 +78,10 @@ export default function TopWhalesPage() {
 
   return (
     <main>
-      <Link href="/" className="mt-6 inline-flex items-center gap-1.5 font-mono text-[12px] text-dim hover:text-bone">
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-        Back to Hunter
-      </Link>
-      <header className="mt-3">
+      {/* No "Back to Hunter" link — the bottom tab bar already has Hunter,
+          and the link pushed the headline halfway down the screen on
+          mobile (Esta 2026-12-08 08:49). */}
+      <header className="mt-6">
         <p className="font-mono text-[11px] uppercase tracking-wider text-dim">
           Live intelligence · Phoenix + Jupiter Perps
         </p>
@@ -93,7 +90,7 @@ export default function TopWhalesPage() {
           <span className="text-eruption">Whales.</span>
         </h1>
         <p className="mt-2 max-w-[560px] text-[14px] leading-relaxed text-ash">
-          Ranked closest to liquidation. SOL rows open a Rekt Card.
+          Ranked closest to liquidation.
         </p>
       </header>
       <TopWhalesBoard board={board} boardError={boardError} mark={mark} onRetry={() => void loadBoard()} onHuntWhale={huntWhale} />
