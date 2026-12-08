@@ -130,6 +130,40 @@ export function minOutput(q: SwapQuote, slippageBps = 100): number {
   return Math.floor((q.out * (10_000 - slippageBps)) / 10_000);
 }
 
+export interface PriceAfterSwap {
+  /** YES price in [0, 1] after the hypothetical buy. */
+  priceYes: number;
+  /** Tokens the buyer would receive, raw 6-dp units (net of fee). */
+  out: number;
+  /** Fee charged on the USDC leg, raw units. */
+  fee: number;
+}
+
+/**
+ * Price after a hypothetical USDC buy of one side — the same curve as
+ * quoteSwap (same marketState, same 2% fee, same internal xFromY/yFromX),
+ * so the Market Maker View simulator and the trade path can never
+ * disagree. A buy of 0 returns the current price. Throws on a resolved
+ * or expired market, like quoteSwap.
+ *
+ * `amountIn` in raw 6-dp units (100_000_000 = 100 mUSDC).
+ */
+export function priceAfterSwap(
+  m: MarketAccount,
+  direction: "usdcToYes" | "usdcToNo",
+  amountIn: number,
+  now = nowSecs(),
+): PriceAfterSwap {
+  const q = quoteSwap(m, direction, amountIn, now);
+  const s = marketState(m, now);
+  const netIn = Math.max(amountIn - q.fee, 0);
+  if (s.lEff <= 0) return { priceYes: s.price, out: q.out, fee: q.fee };
+  const { x, y, lEff: L } = s;
+  const yAfter = direction === "usdcToYes" ? y + netIn : yFromX(x + netIn, L);
+  const xAfter = direction === "usdcToYes" ? xFromY(y + netIn, L) : x + netIn;
+  return { priceYes: capitalPhi((yAfter - xAfter) / L), out: q.out, fee: q.fee };
+}
+
 /**
  * Read many markets in ONE RPC call (the public devnet RPC rate-limits hard).
  * Returns null for addresses that aren't markets.
