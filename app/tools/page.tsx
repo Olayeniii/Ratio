@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, LineChart, Share2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import { IconKeeper, IconLiquidation } from "@/components/icons";
@@ -62,6 +62,51 @@ export default function ToolsPage() {
               </CardDescription>
               <span className="mt-3 inline-flex items-center gap-1 font-mono text-[12px] font-bold text-eruption">
                 Check the outcomes <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+              </span>
+            </CardContent>
+          </Card>
+        </Link>
+        <Link href="/tools/amm" className="block rounded-xl focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60">
+          <Card className="h-full transition-colors hover:border-eruption/40 hover:bg-panel2">
+            <CardHeader>
+              <span className="flex items-center gap-2">
+                <LineChart className="h-5 w-5 text-eruption" aria-hidden />
+                <CardTitle>Market Maker View</CardTitle>
+              </span>
+              <Badge tone="live" dot>
+                Live
+              </Badge>
+            </CardHeader>
+            <CardContent>
+              <CardDescription>
+                Every market is seeded and priced by our own pm-AMM — the live price curve,
+                pool liquidity, and what a bet your size does to the price.
+              </CardDescription>
+              <span className="mt-3 inline-flex items-center gap-1 font-mono text-[12px] font-bold text-eruption">
+                See the curve <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+              </span>
+            </CardContent>
+          </Card>
+        </Link>
+        <Link href="/tools/blinks" className="block rounded-xl focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60">
+          <Card className="h-full transition-colors hover:border-eruption/40 hover:bg-panel2">
+            <CardHeader>
+              <span className="flex items-center gap-2">
+                <Share2 className="h-5 w-5 text-eruption" aria-hidden />
+                <CardTitle>Blinks</CardTitle>
+              </span>
+              <Badge tone="gold" dot>
+                Beta
+              </Badge>
+            </CardHeader>
+            <CardContent>
+              <CardDescription>
+                Every open market is a shareable Solana Action — paste the link in X or Discord
+                and it becomes REKT / SURVIVE buttons. Dial.to unfurl not yet verified on the
+                live site.
+              </CardDescription>
+              <span className="mt-3 inline-flex items-center gap-1 font-mono text-[12px] font-bold text-eruption">
+                Share a market <ArrowRight className="h-3.5 w-3.5" aria-hidden />
               </span>
             </CardContent>
           </Card>

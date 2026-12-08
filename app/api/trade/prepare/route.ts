@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { PublicKey } from "@solana/web3.js";
-import { PROTOCOL_DAO } from "@pm-amm/sdk";
-import { DEMO_TRADE_USDC, EXPLORER_TX } from "@/lib/constants";
-import { claimIfWins } from "@/lib/liquidation";
+import { DEMO_TRADE_USDC } from "@/lib/constants";
 import { getMarket } from "@/lib/markets";
-import { minOutput, quoteSwap } from "@/lib/pm-amm-helpers";
-import { getConnection, isValidPubkey, readClient } from "@/lib/solana";
-import { ataPreIx, buildUnsignedTx } from "@/lib/tx-prepare";
+import { prepareTradeTx } from "@/lib/prepare-trade";
+import { isValidPubkey } from "@/lib/solana";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,10 +12,9 @@ export const dynamic = "force-dynamic";
  *
  * Wallet-signed trade path (Esta 2026-12-07 17:47: wallet adapter, Phantom
  * + Solflare, burner stays the demo path). The server builds the swap
- * transaction — real quote from pm-amm-helpers, ATA creates, swap ix —
- * mirroring the @pm-amm/sdk `send.swap` wrapper exactly, and returns it
- * UNSIGNED for the user's wallet to sign. The server never signs and
- * never sees the user's keys. Amounts are mUSDC, default 5.
+ * transaction via lib/prepare-trade (shared with the Blink action) and
+ * returns it UNSIGNED for the user's wallet to sign. The server never
+ * signs and never sees the user's keys. Amounts are mUSDC, default 5.
  *
  * The client then: decodeUnsignedTx (feePayer + unsigned checks) →
  * sendTransaction via the adapter → confirm → POST /api/trade/record.
@@ -51,69 +46,15 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const connection = getConnection();
-    const { client } = readClient();
-    const market = new PublicKey(marketId);
-    const walletPk = new PublicKey(wallet);
-    const account = await client.fetchMarket(market);
-    if (!account) {
-      return NextResponse.json({ error: "Market account not found on-chain." }, { status: 404 });
-    }
-    const direction = side === "yes" ? "usdcToYes" : "usdcToNo";
-    const amountIn = Math.round(amountUsdc * 1_000_000);
-    const quote = quoteSwap(account, direction, amountIn);
-    const minOut = minOutput(quote);
-
-    // ATA pre-ixs, exactly as send.swap: user YES/NO/USDC, DAO USDC, and
-    // creator USDC when the signer isn't the market creator. The signer
-    // (the wallet) pays for any ATA it creates.
-    const collateralMint = account.collateralMint;
-    const preIxs = [];
-    for (const mint of [client.yesMint(market), client.noMint(market), collateralMint]) {
-      const ix = await ataPreIx(connection, walletPk, walletPk, mint);
-      if (ix) preIxs.push(ix);
-    }
-    const daoIx = await ataPreIx(connection, walletPk, PROTOCOL_DAO, collateralMint, true);
-    if (daoIx) preIxs.push(daoIx);
-    if (!account.authority.equals(walletPk)) {
-      const creatorIx = await ataPreIx(connection, walletPk, account.authority, collateralMint, true);
-      if (creatorIx) preIxs.push(creatorIx);
-    }
-    const swapIx = await client.ix.swap({
-      signer: walletPk,
-      market,
-      direction,
-      amountIn,
-      minOutput: minOut,
-      creatorAuthority: account.authority,
-      collateralMint,
-    });
-
-    const { txBase64, blockhash, lastValidBlockHeight } = await buildUnsignedTx(
-      connection,
-      walletPk,
-      [...preIxs, swapIx],
-    );
-    const sharesRaw = Math.floor(quote.out);
-    return NextResponse.json({
-      txBase64,
-      blockhash,
-      lastValidBlockHeight,
-      side,
-      sideLabel: side === "yes" ? "REKT" : "SURVIVE",
-      amountUsdc,
-      amountRaw: amountIn,
-      sharesBoughtRaw: sharesRaw,
-      sharesBought: sharesRaw / 1_000_000,
-      claimIfSideWinsUsdc: claimIfWins(sharesRaw, side, side),
-      quote: { out: quote.out, fee: quote.fee, avgPrice: quote.avgPrice },
-      minOutput: minOut,
-      marketId,
-      wallet,
-      note: "Unsigned transaction — sign it with your wallet. Nothing is recorded until the signed tx confirms on-chain; then POST /api/trade/record.",
-    });
+    const prepared = await prepareTradeTx({ marketId, side, amountUsdc, wallet });
+    return NextResponse.json(prepared);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
+    // Preserved from the pre-refactor route: a market whose account is
+    // missing on-chain is a 404, everything else upstream is a 502.
+    if (msg === "Market account not found on-chain.") {
+      return NextResponse.json({ error: msg }, { status: 404 });
+    }
     return NextResponse.json({ error: `Could not prepare trade: ${msg}` }, { status: 502 });
   }
 }

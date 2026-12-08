@@ -7,6 +7,7 @@ import { Check, Wallet } from "lucide-react";
 import { IconBurner, IconHunt, IconKeeper, IconLiquidation, IconSurvive, IconTraction } from "@/components/icons";
 import { MarketSkeleton } from "@/components/ui/Skeleton";
 import { Card } from "@/components/ui/Card";
+import BlinkShareButton from "@/components/BlinkShareButton";
 import ResolveRuleCard from "@/components/ResolveRuleCard";
 import Button from "@/components/ui/Button";
 import WalletConnectButton from "@/components/WalletConnectButton";
@@ -161,9 +162,12 @@ function MarketRow({
             <>ends {deadlineLabel(new Date(m.deadline))} · {fmtLeft(secsLeft)}</>
           )}
         </span>
-        <Button size="sm" variant="secondary" onClick={open}>
-          Open market →
-        </Button>
+        <span className="flex flex-wrap items-center gap-2">
+          {!m.resolved && secsLeft > 0 && <BlinkShareButton marketId={m.marketId} />}
+          <Button size="sm" variant="secondary" onClick={open}>
+            Open market →
+          </Button>
+        </span>
       </div>
     </Card>
   );
@@ -684,6 +688,11 @@ function MarketInner() {
               <> · mark {fmtUsd(mark)} · {dist.toFixed(1)}% to liq</>
             )}
           </p>
+        )}
+        {meta && !meta.resolved && (meta.secondsLeft ?? 0) > 0 && (
+          <div className="mt-3">
+            <BlinkShareButton marketId={meta.marketId} />
+          </div>
         )}
       </header>
 
