@@ -137,5 +137,5 @@ claim — with transaction signatures.
   liquidation event.
 - The whale board is a snapshot — positions can close between the board
   render and market creation, and creation re-verifies the position live.
-- Public devnet RPC is rate-limited; a keyed Helius URL is recommended.
+- Devnet RPC is a keyed Helius URL (required for the Jupiter scan; the public endpoint rate-limits `getProgramAccounts`).
 - No manual resolve button by design.
