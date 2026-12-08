@@ -22,11 +22,13 @@ import { tickChange } from "@/lib/position";
  *
  * Mobile layout (Esta 2026-12-08 08:49, after the drawer proved redundant
  * — 5 of its 6 links were already in the bottom tab bar): no hamburger,
- * no drawer. Row 1 is the main header — logo far left, LIVE + ? next to
- * it, Connect far right. Row 2 is a slim sub-header strip — the SOL/USD
- * ticker + devnet pill on one line, so the page headline is not pushed
- * halfway down the screen. The "?" button is the only drawer link that
- * was not in the tab bar (How it works); it sits next to LIVE. On sm+
+ * no drawer. Row 1 is the main header — logo far left, ? next to
+ * Connect far right. Row 2 is a slim sub-header strip — the SOL/USD
+ * ticker + LIVE badge + devnet pill on one line, so the page headline
+ * is not pushed halfway down the screen. LIVE sits in row 2 on mobile
+ * to match desktop (Esta 2026-12-08 09:08), where it sits with the
+ * price. The "?" button is the only drawer link that was not in the
+ * tab bar (How it works); it sits in row 1 next to Connect. On sm+
  * the sub-header dissolves (contents) and the bar is a single row:
  * price, LIVE, ?, pill, Connect.
  */
@@ -77,17 +79,9 @@ export default function TopBar() {
       <a href="/" aria-label="Ratio — home" className="order-1 flex shrink-0 items-center sm:hidden">
         <img src="/ratio-symbol-dark.svg" alt="Ratio" className="h-7 w-7" />
       </a>
-      {/* LIVE = live price DATA. "DATA" hides below 420px so the row 1
-          items fit on phones. */}
-      <Badge tone="live" dot title="Live price data — Solana devnet, mUSDC stakes only" className="order-2">
-        <span className="blink" aria-hidden>
-          LIVE
-        </span>
-        <span className="hidden min-[420px]:inline"> DATA</span>
-      </Badge>
-      {/* "?" — How it works, next to LIVE. This is the one drawer link
-          that was not already in the bottom tab bar; the drawer itself
-          is gone (redundant with the tab bar). */}
+      {/* "?" — How it works, in row 1 next to Connect. This is the one
+          drawer link that was not already in the bottom tab bar; the
+          drawer itself is gone (redundant with the tab bar). */}
       <a
         href="/how-it-works"
         aria-label="How it works"
@@ -109,15 +103,21 @@ export default function TopBar() {
           <WalletConnectButton size="sm" className="w-auto" />
         </span>
       )}
-      {/* Sub-header — one slim line on mobile: the SOL/USD ticker + the
-          devnet pill, behind a hairline so it reads as a status strip
-          rather than a second header row. On sm+ it dissolves (contents)
-          and the ticker + pill join the single row: price, LIVE, ?, pill,
-          Connect. */}
+      {/* Sub-header — one slim line on mobile: the SOL/USD ticker +
+          LIVE badge + devnet pill, behind a hairline so it reads as a
+          status strip rather than a second header row. On sm+ it
+          dissolves (contents) and the ticker + LIVE + pill join the
+          single row: price, LIVE, ?, pill, Connect. */}
       <div className="order-5 flex min-w-0 basis-full items-center gap-2 border-t border-line pt-2 sm:contents sm:border-0 sm:pt-0">
         <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap font-mono text-[13px] sm:order-1">
           <Activity className="hidden h-4 w-4 shrink-0 text-molten sm:block" aria-hidden />
-          <span className="shrink-0 font-bold uppercase tracking-wider text-ash">SOL/USD</span>
+          {/* The SOL/USD label hides below 420px: with LIVE now in the
+              strip, the ticker only gets ~62px at 360px and the price
+              itself was clipped (probe 2026-12-08: ticker 62px wide,
+              content 114px). The price number is what matters on a
+              phone; the label returns at 420px+, and desktop is
+              untouched. */}
+          <span className="hidden shrink-0 font-bold uppercase tracking-wider text-ash min-[420px]:inline">SOL/USD</span>
           {price === null && !error && <TopBarSkeleton />}
           {price === null && error && (
             <span className="flex items-center gap-2">
@@ -147,6 +147,17 @@ export default function TopBar() {
           )}
           {ageSecs !== null && <span className="hidden shrink-0 text-[11px] text-dim sm:inline">· {ageSecs}s ago · Pyth push</span>}
         </span>
+        {/* LIVE = live price DATA, in the sub-header strip with the
+            price — on mobile and on desktop alike (Esta 2026-12-08
+            09:08). "DATA" hides below 420px so the strip fits on
+            phones. sm:order-2 keeps the desktop single-row order:
+            price, LIVE, ?, pill, Connect. */}
+        <Badge tone="live" dot title="Live price data — Solana devnet, mUSDC stakes only" className="shrink-0 sm:order-2">
+          <span className="blink" aria-hidden>
+            LIVE
+          </span>
+          <span className="hidden min-[420px]:inline"> DATA</span>
+        </Badge>
         {/* DEVNET pill: inline, sized to content — shortened to
             "Devnet · mUSDC stakes" below sm so it fits the strip at
             360px. Full text returns on sm+. It never hides and never
