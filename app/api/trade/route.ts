@@ -6,7 +6,7 @@ import { DEMO_TRADE_USDC, EXPLORER_TX, PROGRAM_ID, USDC_MINT } from "@/lib/const
 import { claimIfWins } from "@/lib/liquidation";
 import { getMarket, recordTrade } from "@/lib/markets";
 import { minOutput, quoteSwap } from "@/lib/pm-amm-helpers";
-import { fundViaFaucet, getConnection, isValidPubkey } from "@/lib/solana";
+import { fundViaFaucet, getConnection, isValidPubkey, topUpBurnerSol } from "@/lib/solana";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +19,13 @@ export const dynamic = "force-dynamic";
  * pm-amm-helpers (never hand-rolled), returns the tx signature.
  * Amounts are mUSDC (human units in, raw 6-dp units to swap). Demo default
  * 5 mUSDC. YES = REKT, NO = SURVIVE.
+ *
+ * The faucet stopped dripping SOL (2026-12-08: sol 0, solSkipped
+ * "reserve"), so a faucet-funded burner has mUSDC but 0 SOL and the swap
+ * simulation fails with "This account may not be used to pay transaction
+ * fees". After the faucet call the route tops the burner up with 0.005 SOL
+ * from the server payer when it is below 0.002 SOL — 503 if the payer is
+ * not configured, same as create-market.
  *
  * The response recomputes the claim from the ACTUAL trade: shares bought
  * (quote.out, raw) redeem at 1 mUSDC each if that side wins. No hardcoded
@@ -64,6 +71,16 @@ export async function POST(req: NextRequest) {
     }
     if (funded.signature) {
       await connection.confirmTransaction(funded.signature, "confirmed").catch(() => {});
+    }
+    // The faucet no longer drips SOL — top the burner up from the server
+    // payer so it can pay swap fees. Skipped when the burner already has
+    // enough (e.g. the faucet resumes SOL), so no payer is needed then.
+    const topUp = await topUpBurnerSol(connection, kp.publicKey);
+    if (topUp.status === "error") {
+      if (topUp.code === "PAYER_NOT_CONFIGURED") {
+        return NextResponse.json({ error: topUp.error, code: "PAYER_NOT_CONFIGURED" }, { status: 503 });
+      }
+      return NextResponse.json({ error: `Burner SOL top-up failed: ${topUp.error}` }, { status: 502 });
     }
 
     const provider = new AnchorProvider(connection, new Wallet(kp), { commitment: "confirmed" });
