@@ -7,6 +7,7 @@ import { Check, Wallet } from "lucide-react";
 import { IconBurner, IconHunt, IconKeeper, IconLiquidation, IconSurvive, IconTraction } from "@/components/icons";
 import { MarketSkeleton } from "@/components/ui/Skeleton";
 import { Card } from "@/components/ui/Card";
+import ResolveRuleCard from "@/components/ResolveRuleCard";
 import Button from "@/components/ui/Button";
 import WalletConnectButton from "@/components/WalletConnectButton";
 import { decodeUnsignedTx } from "@/lib/wallet-tx";
@@ -684,14 +685,7 @@ function MarketInner() {
       </header>
 
       {/* Resolve rule — stated exactly, including the early-close case. */}
-      <Card aria-label="Resolve rule" className="mt-4 p-4">
-        <p className="text-[13px] font-bold leading-snug">
-          REKT if SOL hits the whale&apos;s liquidation price before the deadline, otherwise SURVIVE.
-        </p>
-        <p className="mt-1 font-mono text-[11px] leading-relaxed text-dim">
-          Whale closing early changes nothing — the price rule decides.
-        </p>
-      </Card>
+      <ResolveRuleCard />
 
       {/* Keeper cutoff: unresolved 15+ min past deadline, incomplete coverage. */}
       {meta && !meta.resolved && meta.needsManualReview && (

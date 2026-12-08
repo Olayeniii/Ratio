@@ -112,11 +112,22 @@ installed (`~/workspace/custom-skills/logo-design-director/`).
 **Auto-resolve, no button.** There is deliberately no manual resolve button
 anywhere. After a trade, the page counts down 5s ("Pyth Keeper Polling
 Margin Ratio…") then polls `POST /api/resolve` every 15s (paused when the
-tab is hidden). The keeper resolves REKT if the mark touched the
-liquidation price for the position's side, else SURVIVE — only after the
-deadline, only on a fresh on-chain Pyth push price. It refuses, with the
+tab is hidden). The keeper resolves on the price path over the whole market
+window (see below) — only after the deadline. It refuses, with the
 exact reason, before the deadline, without a liquidation price, or without
-a fresh price.
+usable window evidence.
+
+**Window resolution — the whole window decides, not one price.** The
+keeper reads the Pyth Benchmarks one-minute SOL/USD candles over
+[createdAt, deadline] (`lib/pyth-history.ts`). Any touch of the
+liquidation price in the window resolves REKT (window low for a long,
+high for a short) — a wick to the liq on Wednesday still counts on
+Friday. SURVIVE needs the full window covered with no touch. If the
+window is incomplete and there's no touch, the keeper refuses and retries
+— the outcome never depends on when someone calls `/api/resolve`. 15
+minutes past the deadline with coverage still incomplete, the market
+surfaces "unresolved, needs manual review" — still unresolved, never
+auto-resolved (`lib/keeper.ts`).
 
 **Settlement is a price proxy, not the liquidation event itself.** The
 market settles on SOL crossing the liquidation price snapshot taken at

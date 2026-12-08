@@ -313,6 +313,14 @@ function HuntInner() {
             )}
           </div>
         </div>
+        {/* Estimate honesty — the liquidation price and distance are
+            derived/venue figures, not guarantees. Sits under both numbers
+            it qualifies (liquidation left, distance right). */}
+        <p className="border-t border-line px-4 py-2.5 font-mono text-[11px] leading-relaxed text-dim sm:px-5">
+          {venue === "jupiter"
+            ? "Liquidation price and distance are estimates — derived from entry/collateral/size; borrow fees excluded."
+            : "Liquidation price and distance are estimates — the venue's figure, not a guarantee."}
+        </p>
       </section>
     </main>
   );
