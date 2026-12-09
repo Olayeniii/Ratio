@@ -14,6 +14,9 @@ import Button from "@/components/ui/Button";
 import WalletConnectButton from "@/components/WalletConnectButton";
 import { decodeUnsignedTx } from "@/lib/wallet-tx";
 import { claimIfWins, deadlineLabel, distancePct, truncAddress } from "@/lib/liquidation";
+import { useOutcomeBalances } from "@/lib/outcome-balances";
+import YourPosition from "@/components/YourPosition";
+import ClaimButton from "@/components/ClaimButton";
 
 interface MarketMeta {
   marketId: string;
@@ -268,6 +271,9 @@ function MarketsList() {
           SURVIVE. Settled by Pyth — each market on its own feed (SOL, BTC, or ETH).
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" onClick={() => router.push("/my-bets")}>
+            My Bets →
+          </Button>
           <Button size="sm" variant="secondary" onClick={() => router.push("/stats")}>
             Stats →
           </Button>
@@ -416,12 +422,14 @@ function MarketInner() {
   const [resolved, setResolved] = useState<MarketMeta["resolved"]>(null);
   const [walletTrading, setWalletTrading] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
-  const [claiming, setClaiming] = useState(false);
-  const [claimError, setClaimError] = useState<string | null>(null);
-  const [claimTx, setClaimTx] = useState<string | null>(null);
   const { publicKey, connected, sendTransaction, wallet } = useWallet();
   const { connection } = useConnection();
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // On-chain position for the connected wallet — the source of truth
+  // for "my bets" in this market. lastTrade (below) is still the
+  // session record; this survives a refresh.
+  const outcome = useOutcomeBalances(connection, publicKey, marketId);
 
   const loadMeta = useCallback(async () => {
     if (!marketId) return;
@@ -606,30 +614,6 @@ function MarketInner() {
     }
   };
 
-  /** Wallet claim after the keeper resolves: prepare unsigned claim tx, wallet signs, done. */
-  const walletClaim = async () => {
-    if (!publicKey || !connected || !lastTrade) return;
-    setClaiming(true);
-    setClaimError(null);
-    try {
-      const prepRes = await fetch("/api/claim/prepare", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ marketId, wallet: publicKey.toBase58() }),
-      });
-      const prep = await prepRes.json();
-      if (!prepRes.ok) throw new Error(prep.error ?? `prepare failed (${prepRes.status})`);
-      const tx = decodeUnsignedTx(prep.txBase64, publicKey);
-      const sig = await sendTransaction(tx, connection);
-      await connection.confirmTransaction(sig, "confirmed");
-      setClaimTx(sig);
-    } catch (e) {
-      setClaimError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setClaiming(false);
-    }
-  };
-
   const simulateTraction = async () => {
     setTraction(true);
     setTradeError(null);
@@ -682,7 +666,26 @@ function MarketInner() {
   const yesPct = meta?.yesPrice !== undefined ? Math.round(meta.yesPrice * 100) : 50;
   const noPct = 100 - yesPct;
   const dist = mark !== null && meta ? distancePct(mark, meta.liquidation, meta.side) : null;
-  const claim = lastTrade && resolved ? claimIfWins(lastTrade.sharesBought * 1_000_000, resolved.winner, lastTrade.side) : null;
+  // Claim: on-chain balances first (the wallet's real holdings — they
+  // survive a refresh), the session's lastTrade only as a fallback
+  // while the chain read is loading or failed. The claim program pays
+  // whatever the wallet holds, so the button is offered on the
+  // on-chain amount whenever it is known; with no chain read, only a
+  // wallet-source lastTrade can claim (burner winnings stay in the
+  // burner wallet).
+  const chainBalances = outcome.status === "ready" ? outcome.balances : null;
+  const chainClaim =
+    resolved && chainBalances
+      ? claimIfWins(
+          resolved.winner === "yes" ? chainBalances.yesRaw : chainBalances.noRaw,
+          resolved.winner,
+          resolved.winner,
+        )
+      : null;
+  const sessionClaim =
+    lastTrade && resolved ? claimIfWins(lastTrade.sharesBought * 1_000_000, resolved.winner, lastTrade.side) : null;
+  const claim = chainClaim ?? sessionClaim;
+  const canClaim = chainClaim !== null ? chainClaim > 0 : lastTrade?.source === "wallet";
 
   return (
     <main className="mx-auto w-full max-w-[720px] pt-6">
@@ -812,6 +815,11 @@ function MarketInner() {
         )}
       </Card>
 
+      {/* Your on-chain position — only when a wallet is connected. */}
+      {connected && publicKey && (
+        <YourPosition state={outcome} resolved={resolved} onRetry={outcome.refresh} />
+      )}
+
       {/* Judge Demo Mode */}
       <Card aria-label="Judge demo mode" className="mt-5 p-4 sm:p-5">
         <p className="flex items-center gap-2 text-[12px] font-bold uppercase tracking-wider">
@@ -916,41 +924,26 @@ function MarketInner() {
                 resolve tx (Solscan devnet)
               </a>
             </p>
-            {lastTrade && claim !== null && (
+            {claim !== null && (
               <p className="mt-2 font-mono text-[13px] text-bone">
                 Your claim: <span className="font-bold">{claim.toFixed(2)} mUSDC</span>{" "}
                 {claim > 0 ? "(your side won)" : "(your side lost — 0)"}
               </p>
             )}
-            {lastTrade && lastTrade.source === "wallet" && claim !== null && claim > 0 && !claimTx && (
+            {claim !== null && claim > 0 && canClaim && (
               <div className="mt-3">
-                <Button size="md" onClick={walletClaim} disabled={claiming} loading={claiming}>
-                  {claiming ? "Waiting for your wallet…" : `Claim ${claim.toFixed(2)} mUSDC to your wallet`}
-                </Button>
+                <ClaimButton marketId={meta.marketId} amountUsdc={claim} />
               </div>
             )}
-            {lastTrade && lastTrade.source === "wallet" && claim !== null && claim === 0 && (
+            {claim !== null && claim === 0 && (
               <p className="mt-2 font-mono text-[12px] text-dim">Your side lost — nothing to claim.</p>
             )}
-            {lastTrade && lastTrade.source === "burner" && claim !== null && claim > 0 && (
+            {lastTrade && lastTrade.source === "burner" && claim !== null && claim > 0 && !canClaim && (
               <p className="mt-2 font-mono text-[12px] text-dim">
                 Burner winnings stay in the burner wallet.
               </p>
             )}
-            {claimTx && (
-              <p className="mt-2 font-mono text-[12px] leading-relaxed text-dim">
-                Claimed ·{" "}
-                <a className="text-bone underline" href={`https://solscan.io/tx/${claimTx}?cluster=devnet`} target="_blank" rel="noreferrer">
-                  claim tx (Solscan devnet)
-                </a>
-              </p>
-            )}
-            {claimError && (
-              <p role="alert" className="mt-2 rounded-xl border border-lava/50 p-3 font-mono text-[12px] leading-relaxed text-lava">
-                Claim failed: {claimError}
-              </p>
-            )}
-            {lastTrade === null && (
+            {claim === null && lastTrade === null && outcome.status !== "loading" && (
               <p className="mt-2 font-mono text-[12px] text-dim">No trade was placed from this session, so there is no claim to show.</p>
             )}
           </div>

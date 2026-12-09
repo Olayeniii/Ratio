@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, BookOpen, FileText, ListOrdered, Wrench } from "lucide-react";
+import { BarChart3, BookOpen, FileText, ListOrdered, Wallet, Wrench } from "lucide-react";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -38,6 +38,7 @@ const NAV = [
   { href: "/", label: "Hunter", icon: IconHunt },
   { href: "/top-whales", label: "Top Whales", icon: ListOrdered },
   { href: "/market", label: "Betting Floor", icon: IconLiquidation },
+  { href: "/my-bets", label: "My Bets", icon: Wallet },
   { href: "/hunt", label: "Position Reports", icon: FileText },
   { href: "/stats", label: "Stats", icon: BarChart3 },
   { href: "/tools", label: "Tools", icon: Wrench },
