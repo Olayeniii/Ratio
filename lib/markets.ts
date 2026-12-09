@@ -132,6 +132,7 @@ const microToUsdc = (micro: number) => micro / 1_000_000;
  */
 const KNOWN_OPEN_MARKET_IDS = [
   "71a5XxMpbWGwhD9o6jiieWi8KrLo93kVRHc6TRR45TSC", // CPNB SOL short, ends Dec 11 20:00 UTC
+  "C8ZcFETDjBQ2WJpcgQWDdKQkXqEY3qfo9Ub1Ft67PhtZ", // EfMw SOL short, ends Dec 11 20:00 UTC (set membership lost like 71a5's; 0 trades verified on-chain, so 0/0 is correct)
 ];
 
 /**
