@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    await recordTrade(marketId, amountUsdc);
+    await recordTrade(marketId, amountUsdc, txSignature);
     const updated = (await getMarket(marketId))!;
     return NextResponse.json({ ok: true, volumeUsdc: updated.volumeUsdc, trades: updated.trades });
   } catch (e) {

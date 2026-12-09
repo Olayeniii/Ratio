@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
     const amountIn = Math.round(amountUsdc * 1_000_000);
     const quote = quoteSwap(account, direction, amountIn);
     const sig = await client.send.swap(market, direction, amountIn, minOutput(quote));
-    await recordTrade(marketId, amountUsdc);
+    await recordTrade(marketId, amountUsdc, sig);
     const sharesRaw = Math.floor(quote.out);
     return NextResponse.json({
       txSignature: sig,

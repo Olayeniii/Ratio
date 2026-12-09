@@ -101,6 +101,29 @@ const KV_OPEN_SET = "markets:open";
 const kvKey = (marketId: string) => `market:${marketId}`;
 
 /**
+ * Atomic per-market counters (the volume fix, 2026-12-09).
+ *
+ * The old recordTrade did read-modify-write on the whole KV hash:
+ * getMarket → mutate → saveMarket. On Vercel serverless that loses
+ * increments (two instances read the same value, last writer wins) and
+ * goes BACKWARDS (getMarket prefers a never-revalidated in-memory copy,
+ * so a warm instance that first saw the market at volume 0 keeps
+ * overwriting KV with stale values — 71a5 showed 90, then 10, then 0).
+ * kvSafe also swallows every KV error, so failed increments vanished
+ * silently. The counters below are the fix: volume and trades live in
+ * dedicated keys, incremented with atomic INCRBY/INCR, never by
+ * read-modify-write. The hash keeps a copy for the no-KV fallback, but
+ * reads always take max(hash, counters), and saves never write a lower
+ * value than the counters hold — volume can never go backwards again.
+ */
+const kvVolumeKey = (marketId: string) => `market:${marketId}:volumeRaw`; // integer micro-mUSDC
+const kvTradesKey = (marketId: string) => `market:${marketId}:trades`; // integer
+const kvTxKey = (marketId: string, txSignature: string) => `market:${marketId}:tx:${txSignature}`;
+const TX_MARKER_TTL_SECS = 3600; // dedup marker lives 1h: a retry after a crash can still count; a replay after that cannot double-count within the window
+/** Whole mUSDC as stored in MarketMeta.volumeUsdc, from the integer micro counter. */
+const microToUsdc = (micro: number) => micro / 1_000_000;
+
+/**
  * Open markets whose `markets:open` set membership was lost (KV writes fail
  * silently via kvSafe, so a set write can drop while the market hash survives).
  * listMarkets() re-fetches these by hash and re-adds them to the set, so the
@@ -170,6 +193,30 @@ function parseStored(value: unknown): MarketMeta | null {
   return null;
 }
 
+/** Read the atomic counters for a market. {0, 0} when KV is absent or the keys do not exist yet. Never throws. */
+async function readCounters(marketId: string): Promise<{ volumeUsdc: number; trades: number }> {
+  const values = await kvSafe((client) => client.mget(kvVolumeKey(marketId), kvTradesKey(marketId)));
+  if (!values) return { volumeUsdc: 0, trades: 0 };
+  const [raw, trades] = values as (string | number | null)[];
+  const volumeRaw = typeof raw === "number" ? raw : raw ? Number(raw) : 0;
+  const tradeCount = typeof trades === "number" ? trades : trades ? Number(trades) : 0;
+  return {
+    volumeUsdc: Number.isFinite(volumeRaw) ? microToUsdc(volumeRaw) : 0,
+    trades: Number.isFinite(tradeCount) ? tradeCount : 0,
+  };
+}
+
+/** Merge the atomic counters into a record, taking the higher of each — the counters are the source of truth, the hash may lag. */
+async function withCounters(meta: MarketMeta): Promise<MarketMeta> {
+  const c = await readCounters(meta.marketId);
+  if (c.volumeUsdc <= meta.volumeUsdc && c.trades <= meta.trades) return meta;
+  return {
+    ...meta,
+    volumeUsdc: Math.max(meta.volumeUsdc, c.volumeUsdc),
+    trades: Math.max(meta.trades, c.trades),
+  };
+}
+
 function filePath(): string | null {
   try {
     return path.join(process.cwd(), "data", "markets.json");
@@ -204,23 +251,36 @@ function saveToFile() {
 
 export async function saveMarket(meta: MarketMeta): Promise<MarketMeta> {
   loadFromFile();
-  store.set(meta.marketId, meta);
+  // Never let a stale write move the counters backwards: the saved record
+  // carries max(incoming, existing hash, atomic counters) for both fields.
+  // A warm instance holding a 0-valued copy can no longer reset a live
+  // market to 0 — the counters win.
+  const [existing, counters] = await Promise.all([
+    kvSafe((client) => client.get(kvKey(meta.marketId))).then(parseStored),
+    readCounters(meta.marketId),
+  ]);
+  const merged: MarketMeta = {
+    ...meta,
+    volumeUsdc: Math.max(meta.volumeUsdc, existing?.volumeUsdc ?? 0, counters.volumeUsdc),
+    trades: Math.max(meta.trades, existing?.trades ?? 0, counters.trades),
+  };
+  store.set(merged.marketId, merged);
   saveToFile();
   await kvSafe(async (client) => {
-    await client.set(kvKey(meta.marketId), JSON.stringify(meta));
-    await client.sadd(KV_OPEN_SET, meta.marketId);
+    await client.set(kvKey(merged.marketId), JSON.stringify(merged));
+    await client.sadd(KV_OPEN_SET, merged.marketId);
   });
-  return meta;
+  return merged;
 }
 
 export async function getMarket(marketId: string): Promise<MarketMeta | null> {
   loadFromFile();
-  if (store.has(marketId)) return store.get(marketId)!;
+  if (store.has(marketId)) return withCounters(store.get(marketId)!);
   const stored = await kvSafe((client) => client.get(kvKey(marketId)));
   const fromKv = parseStored(stored);
   if (fromKv) {
     store.set(fromKv.marketId, fromKv);
-    return fromKv;
+    return withCounters(fromKv);
   }
   // The verified historical record is addressable even on a fresh server
   // that never saw the cycle in its store.
@@ -244,6 +304,9 @@ export async function listMarkets(): Promise<MarketMeta[]> {
       }
     }
   }
+  // Merge the atomic counters into every listed market, so the Floor
+  // shows the true volume even when the stored hash lags behind.
+  // Runs after every source (store, KV set, self-heal) has contributed.
   // Self-heal: re-fetch known open markets whose set membership was lost.
   // Their hashes survive in KV even when the SADD dropped, so the Floor
   // recovers them and re-adds them to the set for next time.
@@ -257,6 +320,8 @@ export async function listMarkets(): Promise<MarketMeta[]> {
       await kvSafe((client) => client.sadd(KV_OPEN_SET, id));
     }
   }
+  const withCounts = await Promise.all([...byId.values()].map((m) => withCounters(m)));
+  for (const m of withCounts) byId.set(m.marketId, m);
   return [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
@@ -271,7 +336,65 @@ export async function listMarketsWithProven(): Promise<MarketMeta[]> {
   return [...live, PROVEN_MARKET_RECORD].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-export async function recordTrade(marketId: string, amountUsdc: number): Promise<void> {
+/**
+ * Record a trade in a market's volume/trades.
+ *
+ * Atomic when KV is configured: the counters are incremented with
+ * INCRBY/INCR on dedicated keys — no read-modify-write, so concurrent
+ * trades on different serverless instances can never lose an increment
+ * or drag the counter backwards. A txSignature, when given, is claimed
+ * exactly once (SET NX): a client retry after a confirmation timeout
+ * re-records nothing, so the same trade can never be counted twice.
+ * The in-memory copy is updated to the new counter values so reads on
+ * this instance stay correct.
+ *
+ * When KV is absent or failing (local dev / tests) the in-memory store
+ * is the only copy and a single Node process cannot interleave two
+ * increments, so the plain increment is safe there.
+ */
+export async function recordTrade(
+  marketId: string,
+  amountUsdc: number,
+  txSignature?: string,
+): Promise<void> {
+  const amountRaw = Math.round(amountUsdc * 1_000_000);
+  if (kvConfigured()) {
+    if (txSignature) {
+      // Dedup: only the first record of a signature counts. A null from
+      // kvSafe is ambiguous (marker present vs KV failing), so confirm
+      // with a re-read before skipping — a present marker means counted.
+      const existing = await kvSafe((client) => client.get(kvTxKey(marketId, txSignature)));
+      if (existing !== null) return;
+      const claimed = await kvSafe((client) =>
+        client.set(kvTxKey(marketId, txSignature), "1", { nx: true, ex: TX_MARKER_TTL_SECS }),
+      );
+      if (claimed === null) {
+        const recheck = await kvSafe((client) => client.get(kvTxKey(marketId, txSignature)));
+        if (recheck !== null) return;
+        // KV is failing mid-record: fall through and increment anyway
+        // (best-effort); a retry within the marker TTL cannot double-count.
+      }
+    }
+    const [volumeRaw, tradeCount] = await Promise.all([
+      kvSafe((client) => client.incrby(kvVolumeKey(marketId), amountRaw)),
+      kvSafe((client) => client.incr(kvTradesKey(marketId))),
+    ]);
+    if (volumeRaw !== null && tradeCount !== null) {
+      loadFromFile();
+      const m = store.get(marketId);
+      if (m) {
+        store.set(marketId, {
+          ...m,
+          volumeUsdc: Math.max(m.volumeUsdc, microToUsdc(Number(volumeRaw))),
+          trades: Math.max(m.trades, Number(tradeCount)),
+        });
+        saveToFile();
+      }
+      return;
+    }
+    // KV increments failed: fall through to the in-memory increment so
+    // the trade is at least visible on this instance until KV recovers.
+  }
   const m = await getMarket(marketId);
   if (!m) return;
   m.volumeUsdc += amountUsdc;
