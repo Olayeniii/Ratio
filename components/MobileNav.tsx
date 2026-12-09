@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, FileText, ListOrdered, Wallet, Wrench } from "lucide-react";
+import { BarChart3, FileText, ListOrdered, Wrench } from "lucide-react";
 import { IconHunt, IconLiquidation } from "@/components/icons";
 
 /**
@@ -22,15 +22,15 @@ import { IconHunt, IconLiquidation } from "@/components/icons";
  * "Reports"); the full name stays in each tab's aria-label. Content
  * bottom padding lives in app/layout.tsx (pb-24 below md) so the fixed
  * bar never covers the footer. Tools joined as a sixth tab 2026-12-08.
- * My Bets joined as a seventh tab 2026-12-09 ("Bets") — seven narrow
- * tabs still fit at 360px because every label is one short word.
+ * My Bets was a seventh tab ("Bets") for a day 2026-12-09, then moved
+ * to a profile icon in the top bar (Esta: the 7-tab bar was too
+ * crowded) — the bar is back to six tabs.
  */
 
 const TABS = [
   { href: "/", label: "Hunter", shortLabel: "Hunter", icon: IconHunt },
   { href: "/top-whales", label: "Top Whales leaderboard", shortLabel: "Leaderboard", icon: ListOrdered },
   { href: "/market", label: "Betting Floor", shortLabel: "Floor", icon: IconLiquidation },
-  { href: "/my-bets", label: "My bets", shortLabel: "Bets", icon: Wallet },
   { href: "/hunt", label: "Position Reports", shortLabel: "Reports", icon: FileText },
   { href: "/stats", label: "Stats", shortLabel: "Stats", icon: BarChart3 },
   { href: "/tools", label: "Tools", shortLabel: "Tools", icon: Wrench },
@@ -44,7 +44,7 @@ export default function MobileNav() {
       className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-ink md:hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      <div className="grid grid-cols-7">
+      <div className="grid grid-cols-6">
         {TABS.map(({ href, label, shortLabel, icon: Icon }) => {
           const active = pathname === href || (href === "/tools" && pathname.startsWith("/tools/"));
           return (

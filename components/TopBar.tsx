@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { Activity, HelpCircle } from "lucide-react";
+import { Activity, HelpCircle, User } from "lucide-react";
 import Badge from "@/components/ui/Badge";
 import WalletConnectButton from "@/components/WalletConnectButton";
 import { TopBarSkeleton } from "@/components/ui/Skeleton";
@@ -31,9 +32,30 @@ import { tickChange } from "@/lib/position";
  * tab bar (How it works); it sits in row 1 next to Connect. On sm+
  * the sub-header dissolves (contents) and the bar is a single row:
  * price, LIVE, ?, pill, Connect.
+ *
+ * My Bets lives in row 1 as a profile (User) icon immediately left of
+ * the wallet button — connected or not (Esta 2026-12-09: the 7th
+ * bottom tab crowded the mobile bar). Same icon-button grammar as "?",
+ * Molten when on /my-bets. It never enters the row-2 strip, so the
+ * ticker keeps its full width.
  */
 export default function TopBar() {
   const { connected } = useWallet();
+  const pathname = usePathname();
+  const onMyBets = pathname === "/my-bets";
+  const myBetsIcon = (
+    <a
+      href="/my-bets"
+      aria-label="My bets"
+      aria-current={onMyBets ? "page" : undefined}
+      title="My bets"
+      className={`flex shrink-0 items-center justify-center rounded-lg border p-1.5 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ember/60 ${
+        onMyBets ? "border-eruption/60 bg-panel2 text-molten" : "border-line bg-panel2 text-bone hover:bg-panel"
+      }`}
+    >
+      <User className="h-4 w-4" aria-hidden />
+    </a>
+  );
   const [price, setPrice] = useState<number | null>(null);
   const [ageSecs, setAgeSecs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -92,14 +114,18 @@ export default function TopBar() {
       </a>
       {/* Connect (disconnected) / connected wallet — far right on row 1.
           On phones the address + × sits here; on sm+ it is the last item
-          of the single row. */}
+          of the single row. The My Bets profile icon sits immediately
+          left of the wallet button in both states, same icon-button
+          grammar as "?", Molten while on /my-bets. */}
       {connected && (
-        <span className="order-4 ml-auto flex w-auto shrink-0 sm:order-5 sm:ml-0">
+        <span className="order-4 ml-auto flex w-auto shrink-0 items-center gap-1.5 sm:order-5 sm:ml-0">
+          {myBetsIcon}
           <WalletConnectButton size="sm" className="w-auto" />
         </span>
       )}
       {!connected && (
-        <span className="order-4 ml-auto flex w-auto sm:order-5 sm:ml-2">
+        <span className="order-4 ml-auto flex w-auto shrink-0 items-center gap-1.5 sm:order-5 sm:ml-2">
+          {myBetsIcon}
           <WalletConnectButton size="sm" className="w-auto" />
         </span>
       )}
