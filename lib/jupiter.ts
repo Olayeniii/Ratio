@@ -107,15 +107,19 @@ const JUP_WANT_SOL = 6;
 const JUP_WANT_OTHER = 4;
 /** Stale-while-revalidate cache window. */
 const JUP_CACHE_MS = 5 * 60 * 1000;
-/** Per-symbol scan budget inside one invocation — must fit the 60s function. */
-const JUP_SYMBOL_BUDGET_MS = 50_000;
+/** Per-symbol GPA budget inside one invocation. SOL's custody now holds
+ * ~588k Position accounts; its getProgramAccounts measured ~120s
+ * (2026-12-14), so the old 50s budget timed every SOL scan out before
+ * it could save and the board sat on a 4-day-old snapshot. 180s fits
+ * the whales route's 300s maxDuration with decode headroom. */
+const JUP_SYMBOL_BUDGET_MS = 180_000;
 /** Per decode batch — the top-100 decode is quick; this only bounds a hung fetch. */
 const JUP_DECODE_BUDGET_MS = 30_000;
 /** Failed-symbol retry cooldown — a failing RPC is not hammered every 15s poll. */
 const JUP_FAIL_RETRY_MS = 60_000;
 /** Lease TTL (seconds): longer than the worst symbol scan, so a crashed
  * scan stops blocking the symbol; the lease is released on completion. */
-const JUP_LEASE_TTL_S = 180;
+const JUP_LEASE_TTL_S = 300;
 /** Per-symbol KV keys. */
 const jupCacheKey = (symbol: JupiterSymbol) => `jupiter:${symbol}`;
 const jupLeaseKey = (symbol: JupiterSymbol) => `jupiter:lock:${symbol}`;
