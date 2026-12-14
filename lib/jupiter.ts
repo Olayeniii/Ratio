@@ -718,10 +718,13 @@ export async function getJupiterHunt(
     scanRunning = true;
     const scan = opts.scan ?? defaultScan;
     const task = async (): Promise<void> => {
+      console.log(`[jupiter] scan start ${symbol}`);
       try {
         const record = await scan(symbol, mark);
         await saveSymbolCache(store, record);
+        console.log(`[jupiter] scan saved ${symbol} scanned=${record.scanned} open=${record.open} whales=${record.whales.length}`);
       } catch (e) {
+        console.log(`[jupiter] scan failed ${symbol}: ${e instanceof Error ? e.message : String(e)}`);
         const failed: JupiterSymbolCache = {
           symbol,
           checkedAt: new Date(now).toISOString(),
