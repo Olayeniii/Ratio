@@ -244,10 +244,23 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 /**
  * Scan one symbol's custody: fetch sizeUsd for every Position account in
  * the custody (dataSlice keeps the payload to 8 bytes per row), keep the
- * largest open ones, decode those fully. Sequential per symbol — the raw
- * row list for SOL alone is ~120MB transient, so symbols are never held
- * in memory at once.
+ * largest open ones, decode those fully. Sequential per symbol.
+ *
+ * Paginated via Helius getProgramAccountsV2 (10k rows/page, closed rows
+ * discarded per page): the monolithic getProgramAccounts response for
+ * SOL's ~588k positions peaked at ~1.8GB RSS and OOM-killed the
+ * serverless function before it could save (measured 2026-12-14:
+ * paginated peak ~220MB, same 125s wall time, identical results).
+ * Falls back to the legacy monolithic call when the RPC does not
+ * support V2. Throws on failure — the caller records it.
  */
+const JUP_GPA_PAGE_SIZE = 10_000;
+
+interface GpaV2Account {
+  pubkey: string;
+  account: { data: [string, string] };
+}
+
 async function scanSymbol(
   conn: Connection,
   symbol: JupiterSymbol,
@@ -257,26 +270,84 @@ async function scanSymbol(
   scanned: number;
   open: number;
 }> {
-  const rows = await withTimeout(
-    conn.getProgramAccounts(JUP_PERPS_PROGRAM_ID, {
-      dataSlice: { offset: 161, length: 8 },
-      filters: [
-        { memcmp: { offset: 0, bytes: JUP_POSITION_DISCRIMINATOR_B58 } },
-        { memcmp: { offset: 72, bytes: JUP_CUSTODIES[symbol] } },
-      ],
-    }),
-    timeoutMs,
-    `Jupiter ${symbol} scan`,
-  );
+  const deadline = Date.now() + timeoutMs;
   const open: Array<{ pubkey: string; sizeUsd: number }> = [];
-  for (const row of rows) {
-    const raw = row.account.data as Buffer;
-    if (raw.length < 8) continue;
+  let scanned = 0;
+  const keepRow = (pubkey: string, raw: Buffer) => {
+    scanned++;
+    if (raw.length < 8) return;
     const sizeUsd = Number(raw.readBigUInt64LE(0)) / 1e6;
-    if (sizeUsd > 0) open.push({ pubkey: row.pubkey.toBase58(), sizeUsd });
+    if (sizeUsd > 0) open.push({ pubkey, sizeUsd });
+  };
+
+  let paginationKey: string | null = null;
+  let firstPage = true;
+  for (;;) {
+    if (Date.now() > deadline) {
+      throw new Error(`Jupiter ${symbol} scan timed out after ${timeoutMs}ms`);
+    }
+    let result: { accounts?: GpaV2Account[]; paginationKey?: string | null };
+    try {
+      const res = await fetch(MAINNET_RPC_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getProgramAccountsV2",
+          params: [
+            JUP_PERPS_PROGRAM_ID.toBase58(),
+            {
+              encoding: "base64",
+              dataSlice: { offset: 161, length: 8 },
+              filters: [
+                { memcmp: { offset: 0, bytes: JUP_POSITION_DISCRIMINATOR_B58 } },
+                { memcmp: { offset: 72, bytes: JUP_CUSTODIES[symbol] } },
+              ],
+              limit: JUP_GPA_PAGE_SIZE,
+              ...(paginationKey ? { paginationKey } : {}),
+            },
+          ],
+        }),
+      });
+      const json = (await res.json()) as {
+        result?: { accounts?: GpaV2Account[]; paginationKey?: string | null };
+        error?: { code?: number; message?: string };
+      };
+      if (json.error) {
+        // RPC without V2 support: fall back to the legacy monolithic
+        // call (correct, just memory-heavy) rather than fail the scan.
+        if (firstPage && (json.error.code === -32601 || /method not found/i.test(json.error.message ?? ""))) {
+          const rows = await withTimeout(
+            conn.getProgramAccounts(JUP_PERPS_PROGRAM_ID, {
+              dataSlice: { offset: 161, length: 8 },
+              filters: [
+                { memcmp: { offset: 0, bytes: JUP_POSITION_DISCRIMINATOR_B58 } },
+                { memcmp: { offset: 72, bytes: JUP_CUSTODIES[symbol] } },
+              ],
+            }),
+            Math.max(deadline - Date.now(), 1),
+            `Jupiter ${symbol} scan`,
+          );
+          for (const row of rows) keepRow(row.pubkey.toBase58(), row.account.data as Buffer);
+          break;
+        }
+        throw new Error(`Jupiter ${symbol} scan RPC error: ${json.error.message ?? json.error.code ?? "unknown"}`);
+      }
+      result = json.result ?? {};
+    } catch (e) {
+      if (e instanceof Error && /scan RPC error|timed out/.test(e.message)) throw e;
+      throw new Error(`Jupiter ${symbol} scan failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    firstPage = false;
+    for (const a of result.accounts ?? []) {
+      keepRow(a.pubkey, Buffer.from(a.account.data[0], "base64"));
+    }
+    paginationKey = result.paginationKey ?? null;
+    if (!paginationKey) break;
   }
   open.sort((a, b) => b.sizeUsd - a.sizeUsd);
-  return { top: open.slice(0, JUP_TOP_PER_SYMBOL), scanned: rows.length, open: open.length };
+  return { top: open.slice(0, JUP_TOP_PER_SYMBOL), scanned, open: open.length };
 }
 
 /**
