@@ -6,9 +6,12 @@ import { buildRealBoard, buildWhaleBoard } from "@/lib/whales";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-/** Full 60s budget: the Jupiter scan continues after the response via
- * waitUntil, and one symbol needs up to ~50s of it. */
-export const maxDuration = 60;
+/** 300s budget: the Jupiter scan continues after the response via
+ * waitUntil. At 60s the function was killed mid-scan (the Phoenix leg
+ * eats part of the budget, then a symbol scan needs up to ~50s of GPA
+ * plus decode batches) — scans never saved and the board sat on a
+ * 4-day-old snapshot. 300s lets one symbol scan finish and persist. */
+export const maxDuration = 300;
 
 /**
  * GET /api/whales — whale leaderboard, two live venues.
