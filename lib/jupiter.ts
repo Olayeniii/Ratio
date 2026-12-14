@@ -625,7 +625,9 @@ async function saveSymbolCache(store: KvStore | null, record: JupiterSymbolCache
   if (!store) return;
   try {
     const res = await store.set(jupCacheKey(record.symbol), JSON.stringify(record));
-    console.log(`[jupiter] kv set ${record.symbol} -> ${JSON.stringify(res)}`);
+    const host = (() => { try { return new URL(process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || "").host; } catch { return "?"; } })();
+    const back = parseSymbolCache(await store.get(jupCacheKey(record.symbol)));
+    console.log(`[jupiter] kv set ${record.symbol} -> ${JSON.stringify(res)} host=${host} readback=${back ? `scanned=${back.scanned}` : "null"}`);
   } catch (e) {
     console.log(`[jupiter] kv set ${record.symbol} FAILED: ${e instanceof Error ? e.message : String(e)}`);
     warnJupOnce(e instanceof Error ? e.message : String(e));
