@@ -624,8 +624,10 @@ async function saveSymbolCache(store: KvStore | null, record: JupiterSymbolCache
   mirror.set(record.symbol, record);
   if (!store) return;
   try {
-    await store.set(jupCacheKey(record.symbol), JSON.stringify(record));
+    const res = await store.set(jupCacheKey(record.symbol), JSON.stringify(record));
+    console.log(`[jupiter] kv set ${record.symbol} -> ${JSON.stringify(res)}`);
   } catch (e) {
+    console.log(`[jupiter] kv set ${record.symbol} FAILED: ${e instanceof Error ? e.message : String(e)}`);
     warnJupOnce(e instanceof Error ? e.message : String(e));
   }
 }
@@ -664,8 +666,11 @@ export async function getJupiterHunt(
     let cached: JupiterSymbolCache | null = null;
     if (store) {
       try {
-        cached = parseSymbolCache(await store.get(jupCacheKey(symbol)));
+        const raw = await store.get(jupCacheKey(symbol));
+        cached = parseSymbolCache(raw);
+        console.log(`[jupiter] kv get ${symbol} -> ${cached ? `scanned=${cached.scanned} at=${cached.checkedAt}` : `null (raw=${raw === null ? "null" : typeof raw})`}`);
       } catch (e) {
+        console.log(`[jupiter] kv get ${symbol} FAILED: ${e instanceof Error ? e.message : String(e)}`);
         warnJupOnce(e instanceof Error ? e.message : String(e));
         cached = null;
       }
