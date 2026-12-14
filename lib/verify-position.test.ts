@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { verifyPosition, verifySolPosition } from "./verify-position";
 import { traderPositions, phoenixMarkPrice } from "./phoenix";
-import { getJupiterHunt } from "./jupiter";
+import { huntWalletPositions } from "./hunt";
 import { buildWhaleBoard } from "./whales";
 
 vi.mock("./phoenix", () => ({
@@ -9,21 +9,21 @@ vi.mock("./phoenix", () => ({
   phoenixMarkPrice: vi.fn(),
   traderPositions: vi.fn(),
 }));
-vi.mock("./jupiter", () => ({ getJupiterHunt: vi.fn() }));
+vi.mock("./hunt", () => ({ huntWalletPositions: vi.fn() }));
 vi.mock("./whales", () => ({ buildWhaleBoard: vi.fn() }));
 
 const WALLET = "ER69VSnHdKoJPxPYoAYubNtaNKGh1vJ1cKaXzvHFytsH";
 
 const mockedTraderPositions = vi.mocked(traderPositions);
 const mockedMarkPrice = vi.mocked(phoenixMarkPrice);
-const mockedJupiterHunt = vi.mocked(getJupiterHunt);
+const mockedHunt = vi.mocked(huntWalletPositions);
 const mockedBoard = vi.mocked(buildWhaleBoard);
 
 beforeEach(() => {
   vi.clearAllMocks();
   mockedTraderPositions.mockResolvedValue([]);
   mockedMarkPrice.mockResolvedValue(47000);
-  mockedJupiterHunt.mockResolvedValue({ whales: [] } as never);
+  mockedHunt.mockResolvedValue({ positions: [] } as never);
   mockedBoard.mockReturnValue({ whales: [] } as never);
 });
 
@@ -43,9 +43,8 @@ describe("verifyPosition — per-symbol server lookup", () => {
   });
 
   it("falls through to Jupiter when Phoenix has no position (ETH)", async () => {
-    mockedMarkPrice.mockResolvedValue(1441);
-    mockedJupiterHunt.mockResolvedValue({
-      whales: [{ authority: WALLET, symbol: "ETH", side: "short", entry: 1500, liquidation: 1800, leverage: 8 }],
+    mockedHunt.mockResolvedValue({
+      positions: [{ authority: WALLET, symbol: "ETH", side: "short", entry: 1500, liquidation: 1800, leverage: 8, venue: "jupiter" }],
     } as never);
     const p = await verifyPosition(WALLET, "ETH");
     expect(p).not.toBeNull();
@@ -53,14 +52,29 @@ describe("verifyPosition — per-symbol server lookup", () => {
     expect(p!.symbol).toBe("ETH");
     expect(p!.entry).toBe(1500);
     expect(p!.liquidation).toBe(1800);
-    expect(mockedJupiterHunt).toHaveBeenCalledWith({ ETH: 1441 });
+    expect(mockedHunt).toHaveBeenCalledWith(WALLET);
+  });
+
+  it("finds a Jupiter position ranked below the board's per-symbol cap", async () => {
+    // 2026-12-14 regression: verification searched the board's capped
+    // whale list (SOL top 6), so a live position at 1.99% from
+    // liquidation was refused. The owner lookup reads the wallet's
+    // own accounts and finds it regardless of board rank.
+    mockedHunt.mockResolvedValue({
+      positions: [{ authority: WALLET, symbol: "SOL", side: "long", entry: 57.92, liquidation: 56.14, leverage: 29.3, venue: "jupiter" }],
+    } as never);
+    const p = await verifyPosition(WALLET, "SOL");
+    expect(p).not.toBeNull();
+    expect(p!.venue).toBe("jupiter");
+    expect(p!.entry).toBe(57.92);
+    expect(p!.liquidation).toBe(56.14);
+    expect(p!.leverage).toBe(29.3);
   });
 
   it("falls through to Jupiter when Phoenix throws", async () => {
     mockedTraderPositions.mockRejectedValue(new Error("phoenix down"));
-    mockedMarkPrice.mockResolvedValue(47000);
-    mockedJupiterHunt.mockResolvedValue({
-      whales: [{ authority: WALLET, symbol: "BTC", side: "long", entry: 47000, liquidation: 40000, leverage: 12 }],
+    mockedHunt.mockResolvedValue({
+      positions: [{ authority: WALLET, symbol: "BTC", side: "long", entry: 47000, liquidation: 40000, leverage: 12, venue: "jupiter" }],
     } as never);
     const p = await verifyPosition(WALLET, "BTC");
     expect(p?.venue).toBe("jupiter");

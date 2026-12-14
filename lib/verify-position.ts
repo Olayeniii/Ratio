@@ -6,14 +6,19 @@
  * (instantly REKT vs a ~$140 SOL mark) or any made-up position. Now the
  * server re-reads the position itself and ignores client numbers.
  *
- * Order: Phoenix trader state (per-wallet, cheap) → Jupiter Perps cached
- * scan → the labelled DEMO whales (demo wallets only). The position's
- * symbol decides the settlement feed: SOL markets settle on SOL/USD,
- * BTC on BTC/USD, ETH on ETH/USD — each read from its own Pyth feed, never
- * priced against another symbol's mark.
+ * Order: Phoenix trader state (per-wallet, cheap) → Jupiter Perps fresh
+ * owner-filtered lookup → the labelled DEMO whales (demo wallets only).
+ * The Jupiter leg must NOT search the board's cached whale list: the
+ * board caps SOL at its top 6 by distance, so a real position ranked
+ * below the cap was invisible to verification and create-market refused
+ * live wallets (2026-12-14). The owner lookup reads the wallet's own
+ * Position accounts, the same fresh path the Hunter uses. The
+ * position's symbol decides the settlement feed: SOL markets settle on
+ * SOL/USD, BTC on BTC/USD, ETH on ETH/USD — each read from its own Pyth
+ * feed, never priced against another symbol's mark.
  */
 import { deriveLeverage, phoenixMarkPrice, traderPositions } from "./phoenix";
-import { getJupiterHunt } from "./jupiter";
+import { huntWalletPositions } from "./hunt";
 import { buildWhaleBoard } from "./whales";
 import { isBettableSymbol, type BettableSymbol } from "./constants";
 import type { Side } from "./liquidation";
@@ -42,10 +47,12 @@ export async function verifyPosition(wallet: string, symbol: string): Promise<Ve
   } catch {
     // fall through to Jupiter
   }
-  // 2. Jupiter Perps — the cached KV-backed scan (never blocks).
+  // 2. Jupiter Perps — fresh owner-filtered lookup of this wallet's
+  //    Position accounts (the Hunter's path). Never the board cache:
+  //    its per-symbol caps hide real positions below the cut.
   try {
-    const mark = await phoenixMarkPrice(sym);
-    const jw = (await getJupiterHunt({ [sym]: mark })).whales.find((w) => w.authority === wallet && w.symbol === sym);
+    const hunt = await huntWalletPositions(wallet);
+    const jw = hunt.positions.find((w) => w.venue === "jupiter" && w.symbol === sym);
     if (jw && ok(jw.entry) && ok(jw.liquidation)) {
       return { side: jw.side, entry: jw.entry, liquidation: jw.liquidation, leverage: jw.leverage, venue: "jupiter", demo: false, symbol: sym };
     }
