@@ -3,9 +3,10 @@ import { PublicKey } from "@solana/web3.js";
 import { EXPLORER_TX, proSymbolFor } from "@/lib/constants";
 import { evaluateWindowKeeper, keeperCutoffStatus } from "@/lib/keeper";
 import { getMarket, markResolved } from "@/lib/markets";
+import { findResolveTxSignature, marketState } from "@/lib/pm-amm-helpers";
 import { getSettlementPrice } from "@/lib/pyth";
 import { windowPath } from "@/lib/pyth-history";
-import { isValidPubkey, payerClient } from "@/lib/solana";
+import { isValidPubkey, payerClient, readClient } from "@/lib/solana";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,6 +40,57 @@ export async function POST(req: NextRequest) {
   }
   if (meta.resolved) {
     return NextResponse.json({ alreadyResolved: true, ...meta.resolved, marketId });
+  }
+
+  // Self-heal: the market may already be resolved ON-CHAIN while the
+  // stored record lost the resolution (a stale save overwrote it, or the
+  // original markResolved write failed silently — kvSafe never throws).
+  // The on-chain outcome is final and decides nothing here: copy it into
+  // storage with its real evidence (window extreme + the actual resolve
+  // tx recovered from history). If the chain read fails, fall through to
+  // normal keeper evaluation rather than block resolution on the heal.
+  try {
+    const { client, connection } = readClient();
+    const account = await client.fetchMarket(new PublicKey(marketId));
+    const state = account ? marketState(account) : null;
+    if (state?.resolved && state.winner) {
+      const [path, settlement, resolveSig] = await Promise.all([
+        windowPath(new Date(meta.createdAt), new Date(meta.deadline), proSymbolFor(meta.symbol)),
+        getSettlementPrice(meta.symbol).catch(() => null),
+        findResolveTxSignature(connection, new PublicKey(marketId)),
+      ]);
+      if (!resolveSig) {
+        return NextResponse.json(
+          {
+            resolved: false,
+            reason:
+              "Market is resolved on-chain but the resolve transaction was not found in recent history — the stored record needs manual repair.",
+            marketId,
+            needsManualReview: true,
+            manualReviewStatus: "resolved on-chain, record needs repair",
+          },
+          { status: 503 },
+        );
+      }
+      const winnerExtreme = path ? (meta.side === "long" ? path.low : path.high) : null;
+      const record = {
+        winner: state.winner,
+        txSignature: resolveSig,
+        price: winnerExtreme ?? settlement?.price ?? 0,
+        priceSource: path ? path.source : (settlement?.source ?? "on-chain"),
+      };
+      await markResolved(marketId, record);
+      return NextResponse.json({
+        alreadyResolved: true,
+        healed: true,
+        ...record,
+        marketId,
+        explorerUrl: EXPLORER_TX(resolveSig),
+        reason: "Stored record repaired from the on-chain resolution.",
+      });
+    }
+  } catch {
+    // Chain read unavailable: normal keeper evaluation below still runs.
   }
 
   const now = new Date();

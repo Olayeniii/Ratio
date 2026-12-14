@@ -73,7 +73,7 @@ vi.mock("@vercel/kv", () => ({
 process.env.KV_REST_API_URL = "https://fake.upstash.io";
 process.env.KV_REST_API_TOKEN = "fake-token";
 
-import { getMarket, listMarkets, recordTrade, saveMarket } from "./markets";
+import { getMarket, listMarkets, markResolved, recordTrade, saveMarket } from "./markets";
 
 const MID = `TestVolume${Date.now()}AAAAAAAAAAAAAAAAAAAAAA`.slice(0, 44);
 
@@ -137,5 +137,57 @@ describe("atomic volume counters (KV)", () => {
     const m = (await getMarket(MID))!;
     expect(m.volumeUsdc).toBe(15);
     expect(m.trades).toBe(3);
+  });
+});
+
+/**
+ * Resolution-regression tests (2026-12-14): 71a5 resolved REKT on-chain
+ * on 2026-12-11 and the API showed it resolved that night, then showed
+ * unresolved again — saveMarket clamped volume/trades against stale
+ * writes but not the resolved field, so a stale unresolved copy
+ * overwrote the resolution. Resolution is final: once resolved, always
+ * resolved, on writes (clamp) and on reads (merge from the KV hash).
+ */
+describe("resolved state can never regress (KV)", () => {
+  const MID2 = `TestResolved${Date.now()}AAAAAAAAAAAAAAAAAAAA`.slice(0, 44);
+  const record = {
+    winner: "yes" as const,
+    txSignature: "resolve-tx-signature",
+    price: 63.23479137,
+    priceSource: "pyth-pro-history-1m",
+  };
+  const meta2 = (overrides: Partial<MarketMeta> = {}): MarketMeta => ({
+    ...makeMeta(),
+    marketId: MID2,
+    ...overrides,
+  });
+
+  it("markResolved records the resolution on a fresh market", async () => {
+    await saveMarket(meta2());
+    await markResolved(MID2, record);
+    const m = (await getMarket(MID2))!;
+    expect(m.resolved).toEqual(record);
+  });
+
+  it("a stale unresolved save never overwrites a resolved market", async () => {
+    // Simulate a warm instance that first saw the market unresolved and
+    // now saves its stale copy over the resolved record.
+    await saveMarket(meta2({ resolved: null, volumeUsdc: 0, trades: 0 }));
+    const m = (await getMarket(MID2))!;
+    expect(m.resolved).toEqual(record);
+    const listed = await listMarkets();
+    const row = listed.find((x) => x.marketId === MID2)!;
+    expect(row.resolved).toEqual(record);
+  });
+
+  it("reads heal a stale in-memory copy from the KV hash", async () => {
+    const MID3 = `TestHeal${Date.now()}AAAAAAAAAAAAAAAAAAAAAAAA`.slice(0, 44);
+    await saveMarket({ ...meta2(), marketId: MID3 });
+    // Another instance resolves the market: its write lands in KV while
+    // this instance's in-memory copy stays unresolved.
+    const healed = { ...meta2(), marketId: MID3, resolved: record };
+    fakeKv.data.set(`market:${MID3}`, JSON.stringify(healed));
+    const m = (await getMarket(MID3))!;
+    expect(m.resolved).toEqual(record);
   });
 });

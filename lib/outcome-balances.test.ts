@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { deriveNoMint, deriveYesMint } from "@pm-amm/sdk";
 import {
@@ -22,6 +22,17 @@ import type { MarketMeta } from "./markets";
 
 const MARKET_71A5 = "71a5XxMpbWGwhD9o6jiieWi8KrLo93kVRHc6TRR45TSC";
 const WALLET = new PublicKey("9tqurS56yczvtGRFT7ykb2SFPnD716bwBXzAAuwedwW");
+
+// The fixtures are pinned to the 71a5 market (deadline Dec 11 20:00
+// UTC) and betSummary reads Date.now() — pin the clock to Dec 9 so the
+// "live" cases stay live regardless of when the suite runs.
+beforeAll(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-09T00:00:00.000Z"));
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 function mockMeta(overrides: Partial<MarketMeta> = {}): MarketMeta {
   return {

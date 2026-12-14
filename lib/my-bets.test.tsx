@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PublicKey } from "@solana/web3.js";
@@ -54,6 +54,17 @@ function mockMeta(overrides: Partial<MarketMeta> = {}): MarketMeta {
 }
 
 const NOW = new Date("2026-12-09T00:00:00.000Z").getTime();
+
+// betSummary reads Date.now() internally while the fixtures are pinned
+// to the 71a5 market (deadline Dec 11 20:00 UTC) — pin the clock to
+// NOW so the "live" cases stay live regardless of when the suite runs.
+beforeAll(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 describe("MyBetRow", () => {
   it("live bet: shows both sides held and what each is worth if it wins", () => {

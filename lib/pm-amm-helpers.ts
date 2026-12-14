@@ -13,9 +13,11 @@
  *
  * Deps: @pm-amm/sdk (math only), @solana/web3.js
  */
-import type { PublicKey } from "@solana/web3.js";
+import type { Connection, PublicKey } from "@solana/web3.js";
 import type { MarketAccount, PmAmmClient, SwapDirection } from "@pm-amm/sdk";
 import { capitalPhi, i80f48ToNumber, phi } from "@pm-amm/sdk/math";
+import bs58 from "bs58";
+import { PROGRAM_ID } from "./constants";
 
 const FEE_BPS = 200; // 2% on the USDC leg; YES<->NO is free
 const Z_CLAMP = 5.9; // the program clamps the sell-side z to ±5.9
@@ -162,6 +164,50 @@ export function priceAfterSwap(
   const yAfter = direction === "usdcToYes" ? y + netIn : yFromX(x + netIn, L);
   const xAfter = direction === "usdcToYes" ? xFromY(y + netIn, L) : x + netIn;
   return { priceYes: capitalPhi((yAfter - xAfter) / L), out: q.out, fee: q.fee };
+}
+
+/** Anchor discriminator for pm-AMM `resolve_market` (IDL src/idl/pm_amm.json). */
+export const RESOLVE_MARKET_DISCRIMINATOR = [155, 23, 80, 173, 46, 74, 23, 239];
+
+/**
+ * Find the transaction that resolved a market, by scanning the market
+ * PDA's recent signatures for a pm-AMM `resolve_market` instruction
+ * (top-level or inner). Returns the signature, or null when no resolve
+ * instruction appears in the scanned window. Used to repair a stored
+ * resolution record that was lost: the on-chain account carries the
+ * winner but not the resolve tx, so the tx is recovered from history —
+ * never invented.
+ */
+export async function findResolveTxSignature(
+  connection: Connection,
+  marketPda: PublicKey,
+  limit = 50,
+): Promise<string | null> {
+  const sigs = await connection.getSignaturesForAddress(marketPda, { limit });
+  for (const s of sigs) {
+    if (s.err) continue;
+    const tx = await connection.getTransaction(s.signature, {
+      maxSupportedTransactionVersion: 0,
+    });
+    if (!tx) continue;
+    const msg = tx.transaction.message;
+    const accountKeys = msg.staticAccountKeys;
+    const matches = (programIdIndex: number, data: Uint8Array): boolean => {
+      if (!accountKeys[programIdIndex]?.equals(PROGRAM_ID)) return false;
+      if (data.length < RESOLVE_MARKET_DISCRIMINATOR.length) return false;
+      return RESOLVE_MARKET_DISCRIMINATOR.every((b, i) => data[i] === b);
+    };
+    const topLevel = msg.compiledInstructions.some((ix) =>
+      matches(ix.programIdIndex, ix.data),
+    );
+    // Inner-instruction data arrives base58-encoded, unlike the
+    // top-level compiled instructions' raw bytes.
+    const inner = (tx.meta?.innerInstructions ?? []).some((group) =>
+      group.instructions.some((ix) => matches(ix.programIdIndex, bs58.decode(ix.data))),
+    );
+    if (topLevel || inner) return s.signature;
+  }
+  return null;
 }
 
 /**

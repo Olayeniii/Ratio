@@ -207,15 +207,28 @@ async function readCounters(marketId: string): Promise<{ volumeUsdc: number; tra
   };
 }
 
-/** Merge the atomic counters into a record, taking the higher of each — the counters are the source of truth, the hash may lag. */
-async function withCounters(meta: MarketMeta): Promise<MarketMeta> {
-  const c = await readCounters(meta.marketId);
-  if (c.volumeUsdc <= meta.volumeUsdc && c.trades <= meta.trades) return meta;
-  return {
-    ...meta,
-    volumeUsdc: Math.max(meta.volumeUsdc, c.volumeUsdc),
-    trades: Math.max(meta.trades, c.trades),
-  };
+/**
+ * Merge stored truth into a record: counters take the higher of each
+ * (the counters are the source of truth, the hash may lag), and the
+ * resolved record is filled from the KV hash when the local copy lacks
+ * it. Resolution is final — once resolved, always resolved — so a warm
+ * instance holding a stale unresolved copy can never serve a resolved
+ * market as open. The hash re-read only happens for unresolved copies.
+ */
+async function withStoredTruth(meta: MarketMeta): Promise<MarketMeta> {
+  const [c, hash] = await Promise.all([
+    readCounters(meta.marketId),
+    meta.resolved
+      ? Promise.resolve<MarketMeta | null>(null)
+      : kvSafe((client) => client.get(kvKey(meta.marketId))).then(parseStored),
+  ]);
+  const volumeUsdc = Math.max(meta.volumeUsdc, c.volumeUsdc);
+  const trades = Math.max(meta.trades, c.trades);
+  const resolved = meta.resolved ?? hash?.resolved ?? null;
+  if (volumeUsdc === meta.volumeUsdc && trades === meta.trades && resolved === (meta.resolved ?? null)) {
+    return meta;
+  }
+  return { ...meta, volumeUsdc, trades, resolved };
 }
 
 function filePath(): string | null {
@@ -256,6 +269,10 @@ export async function saveMarket(meta: MarketMeta): Promise<MarketMeta> {
   // carries max(incoming, existing hash, atomic counters) for both fields.
   // A warm instance holding a 0-valued copy can no longer reset a live
   // market to 0 — the counters win.
+  // Resolution is clamped the same way: once resolved, always resolved.
+  // A stale unresolved copy can never overwrite a resolved market (71a5
+  // resolved REKT on 2026-12-11, then showed unresolved again because
+  // this clamp covered volume/trades but not the resolved field).
   const [existing, counters] = await Promise.all([
     kvSafe((client) => client.get(kvKey(meta.marketId))).then(parseStored),
     readCounters(meta.marketId),
@@ -264,6 +281,7 @@ export async function saveMarket(meta: MarketMeta): Promise<MarketMeta> {
     ...meta,
     volumeUsdc: Math.max(meta.volumeUsdc, existing?.volumeUsdc ?? 0, counters.volumeUsdc),
     trades: Math.max(meta.trades, existing?.trades ?? 0, counters.trades),
+    resolved: existing?.resolved ?? meta.resolved ?? null,
   };
   store.set(merged.marketId, merged);
   saveToFile();
@@ -276,12 +294,12 @@ export async function saveMarket(meta: MarketMeta): Promise<MarketMeta> {
 
 export async function getMarket(marketId: string): Promise<MarketMeta | null> {
   loadFromFile();
-  if (store.has(marketId)) return withCounters(store.get(marketId)!);
+  if (store.has(marketId)) return withStoredTruth(store.get(marketId)!);
   const stored = await kvSafe((client) => client.get(kvKey(marketId)));
   const fromKv = parseStored(stored);
   if (fromKv) {
     store.set(fromKv.marketId, fromKv);
-    return withCounters(fromKv);
+    return withStoredTruth(fromKv);
   }
   // The verified historical record is addressable even on a fresh server
   // that never saw the cycle in its store.
@@ -321,8 +339,8 @@ export async function listMarkets(): Promise<MarketMeta[]> {
       await kvSafe((client) => client.sadd(KV_OPEN_SET, id));
     }
   }
-  const withCounts = await Promise.all([...byId.values()].map((m) => withCounters(m)));
-  for (const m of withCounts) byId.set(m.marketId, m);
+  const withTruth = await Promise.all([...byId.values()].map((m) => withStoredTruth(m)));
+  for (const m of withTruth) byId.set(m.marketId, m);
   return [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
