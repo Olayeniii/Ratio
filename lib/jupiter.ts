@@ -120,6 +120,11 @@ const JUP_FAIL_RETRY_MS = 60_000;
 /** Lease TTL (seconds): longer than the worst symbol scan, so a crashed
  * scan stops blocking the symbol; the lease is released on completion. */
 const JUP_LEASE_TTL_S = 300;
+/** How long a request awaits one symbol scan before handing it to
+ * waitUntil and answering with the current caches. Paginated scans run
+ * ~9s, so the await normally wins and the response is fresh; the bound
+ * keeps a slow scan from holding the response hostage. */
+const AWAIT_SCAN_MS = 20_000;
 /** Per-symbol KV keys. */
 const jupCacheKey = (symbol: JupiterSymbol) => `jupiter:${symbol}`;
 const jupLeaseKey = (symbol: JupiterSymbol) => `jupiter:lock:${symbol}`;
@@ -648,14 +653,24 @@ export interface JupiterHuntOptions {
 }
 
 /**
- * Resumable Jupiter hunt. Loads each symbol's cached result (KV, then
- * the in-memory mirror), returns the best board available immediately,
- * and advances at most ONE stale symbol: the first stale symbol with a
- * live mark, guarded by a KV lease so two instances never scan the same
- * symbol at once. The scan runs after the response via waitUntil and
- * saves its result to KV, so the next poll (15s) picks it up — the board
- * completes over a few polls instead of freezing mid-scan. Never throws
- * and never blocks on the scan; without KV it runs on the mirror only.
+ * Resumable Jupiter hunt. Loads each symbol's cached result (the newer
+ * of KV and the in-memory mirror), and advances at most ONE stale
+ * symbol: the first stale symbol with a live mark, guarded by a KV
+ * lease so two instances never scan the same symbol at once. The scan
+ * is awaited (bounded by AWAIT_SCAN_MS) so the response itself carries
+ * the fresh record; a scan that outruns the bound is handed to
+ * waitUntil and the next poll picks it up. The board completes over a
+ * few polls instead of freezing mid-scan. Never throws; without KV it
+ * runs on the mirror only.
+ *
+ * Why await instead of purely post-response: on 2026-12-14 the KV
+ * store's reads served a snapshot frozen at Dec 10 while writes landed
+ * on the primary (same-invocation readback proved the write; reads
+ * from new invocations kept returning the old record in every region
+ * for hours). A purely post-response scan then never became visible.
+ * Awaiting one symbol per request makes freshness independent of
+ * cross-invocation KV read consistency; KV remains the shared cache
+ * for when its reads are healthy.
  */
 export async function getJupiterHunt(
   marks: Record<string, number>,
@@ -677,7 +692,17 @@ export async function getJupiterHunt(
         cached = null;
       }
     }
-    if (!cached) cached = mirror.get(symbol) ?? null;
+    // Newer of KV / mirror wins: a KV read can serve a stale replica
+    // snapshot (2026-12-14) while this instance's mirror holds a scan
+    // it just ran — the fresher record must not lose to the stale read.
+    const fromMirror = mirror.get(symbol) ?? null;
+    if (cached && fromMirror) {
+      const kvT = Date.parse(cached.checkedAt);
+      const mirT = Date.parse(fromMirror.checkedAt);
+      if (isFinite(mirT) && (!isFinite(kvT) || mirT > kvT)) cached = fromMirror;
+    } else if (!cached) {
+      cached = fromMirror;
+    }
     if (cached) {
       caches[symbol] = cached;
       mirror.set(symbol, cached);
@@ -721,13 +746,17 @@ export async function getJupiterHunt(
       scanRunning = true;
       continue;
     }
-    // Won the lease: schedule this symbol's scan after the response.
+    // Won the lease: run this symbol's scan and await it (bounded), so
+    // this response carries the fresh record even when KV reads serve a
+    // stale snapshot. A scan that outruns the bound is handed to the
+    // scheduler and completes after the response.
     scanRunning = true;
     const scan = opts.scan ?? defaultScan;
     const task = async (): Promise<void> => {
       console.log(`[jupiter] scan start ${symbol}`);
       try {
         const record = await scan(symbol, mark);
+        caches[symbol] = record;
         await saveSymbolCache(store, record);
         console.log(`[jupiter] scan saved ${symbol} scanned=${record.scanned} open=${record.open} whales=${record.whales.length}`);
       } catch (e) {
@@ -743,6 +772,7 @@ export async function getJupiterHunt(
           topSizeUsd: 0,
           error: e instanceof Error ? e.message : "scan failed",
         };
+        caches[symbol] = failed;
         await saveSymbolCache(store, failed);
       } finally {
         inflight.delete(symbol);
@@ -756,12 +786,25 @@ export async function getJupiterHunt(
         }
       }
     };
-    const schedule = opts.schedule ?? defaultSchedule;
-    try {
-      schedule(task);
-    } catch {
-      // Scheduler unavailable — run detached rather than lose the scan.
-      void task().catch(() => {});
+    const running = task();
+    const finished = await Promise.race([
+      running.then(
+        () => true,
+        () => true,
+      ),
+      new Promise<boolean>((resolve) => {
+        const t = setTimeout(() => resolve(false), AWAIT_SCAN_MS);
+        (t as { unref?: () => void }).unref?.();
+      }),
+    ]);
+    if (!finished) {
+      const schedule = opts.schedule ?? defaultSchedule;
+      try {
+        schedule(() => running);
+      } catch {
+        // Scheduler unavailable — the scan keeps running detached.
+        void running.catch(() => {});
+      }
     }
     break; // at most one symbol per invocation
   }

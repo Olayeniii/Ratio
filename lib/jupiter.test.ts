@@ -209,10 +209,11 @@ describe("getJupiterHunt — KV-backed resumable scan", () => {
     const scan = stubScan(calls, (symbol, mark) =>
       makeCache(symbol, NOW, [makeWhale(symbol, `${symbol}WHALE`, 3)]),
     );
-    // First call: nothing cached, schedules the SOL scan.
+    // First call: nothing cached, so the SOL scan is awaited and the
+    // response already carries its result.
     const first = await getJupiterHunt(MARKS, { store, scan, schedule: sched.schedule, now: NOW });
     expect(first.status).toBe("scanning");
-    expect(first.whales).toHaveLength(0);
+    expect(first.whales.map((w) => w.authority)).toContain("SOLWHALE");
     expect(calls).toHaveLength(1);
     expect(calls[0].symbol).toBe("SOL");
     await sched.drain();
@@ -233,8 +234,10 @@ describe("getJupiterHunt — KV-backed resumable scan", () => {
     const scan = stubScan(calls, (symbol) => makeCache(symbol, NOW, [makeWhale(symbol, "NEWWHALE", 2)]));
     const first = await getJupiterHunt(MARKS, { store, scan, schedule: sched.schedule, now: NOW });
     expect(calls.map((c) => c.symbol)).toEqual(["SOL"]);
-    // SWR: the stale whale still shows while the rescan runs.
-    expect(first.whales.map((w) => w.authority)).toContain("OLDWHALE");
+    // The rescan is awaited, so the fresh result replaces the stale
+    // whale in this very response.
+    expect(first.whales.map((w) => w.authority)).toContain("NEWWHALE");
+    expect(first.whales.map((w) => w.authority)).not.toContain("OLDWHALE");
     expect(first.status).toBe("scanning");
     await sched.drain();
     const second = await getJupiterHunt(MARKS, { store, scan, schedule: sched.schedule, now: NOW });
@@ -253,11 +256,12 @@ describe("getJupiterHunt — KV-backed resumable scan", () => {
     const ready = await getJupiterHunt(MARKS, { store, scan, schedule: sched.schedule, now: NOW });
     expect(ready.status).toBe("ready");
     expect(calls).toHaveLength(0); // nothing to scan
-    // One symbol goes stale: back to scanning, and only it is rescanned.
+    // One symbol goes stale: only it is rescanned, and because the
+    // rescan is awaited the board is ready again in the same response.
     await store.set("jupiter:BTC", JSON.stringify(makeCache("BTC", NOW - 6 * 60 * 1000, [makeWhale("BTC", "BTCWHALE", 3)])));
     __resetJupiterStateForTests();
     const scanning = await getJupiterHunt(MARKS, { store, scan, schedule: sched.schedule, now: NOW });
-    expect(scanning.status).toBe("scanning");
+    expect(scanning.status).toBe("ready");
     expect(calls.map((c) => c.symbol)).toEqual(["BTC"]);
   });
 
@@ -268,10 +272,10 @@ describe("getJupiterHunt — KV-backed resumable scan", () => {
     const scan = stubScan(calls, (symbol) => makeCache(symbol, NOW, [makeWhale(symbol, `${symbol}WHALE`, 3)]));
     const first = await getJupiterHunt(MARKS, { store, scan, schedule: sched.schedule, now: NOW });
     expect(first.status).toBe("scanning");
-    expect(first.whales).toHaveLength(0);
+    expect(first.whales.map((w) => w.authority)).toContain("SOLWHALE");
     expect(calls.map((c) => c.symbol)).toEqual(["SOL"]);
-    // Second call before the first scan lands: SOL is already in flight,
-    // so it advances the NEXT symbol (BTC) instead of duplicating SOL.
+    // Second call: SOL is fresh from the awaited scan, so it advances
+    // the NEXT symbol (BTC) instead of duplicating SOL.
     const second = await getJupiterHunt(MARKS, { store, scan, schedule: sched.schedule, now: NOW });
     expect(second.status).toBe("scanning");
     expect(calls.map((c) => c.symbol)).toEqual(["SOL", "BTC"]);
@@ -322,7 +326,7 @@ describe("getJupiterHunt — KV-backed resumable scan", () => {
     const scan = stubScan(calls, (symbol) => makeCache(symbol, NOW, [makeWhale(symbol, `${symbol}WHALE`, 3)]));
     const first = await getJupiterHunt(MARKS, { store: null, scan, schedule: sched.schedule, now: NOW });
     expect(first.status).toBe("scanning");
-    expect(first.whales).toHaveLength(0);
+    expect(first.whales.map((w) => w.authority)).toContain("SOLWHALE");
     await sched.drain();
     const second = await getJupiterHunt(MARKS, { store: null, scan, schedule: sched.schedule, now: NOW });
     expect(second.whales.map((w) => w.authority)).toContain("SOLWHALE");
@@ -339,5 +343,58 @@ describe("getJupiterHunt — KV-backed resumable scan", () => {
     // SOL has no mark, so the first scannable symbol is BTC.
     expect(calls.map((c) => c.symbol)).toEqual(["BTC"]);
     expect(r.status).toBe("scanning");
+  });
+
+  it("serves the fresh scan result even when KV reads return a frozen stale snapshot", async () => {
+    // 2026-12-14 regression: writes landed on the KV primary (readback
+    // proved it) but reads from new invocations kept returning the
+    // Dec 10 record. StuckKv models that: set returns OK, get only
+    // ever serves the frozen seed.
+    class StuckKv implements KvStore {
+      constructor(private frozen: Map<string, string>) {}
+      async get(key: string): Promise<unknown> {
+        return this.frozen.get(key) ?? null;
+      }
+      async set(): Promise<unknown> {
+        return "OK";
+      }
+      async del(): Promise<unknown> {
+        return 0;
+      }
+    }
+    const old = makeCache("SOL", NOW - 4 * 24 * 60 * 60 * 1000, [makeWhale("SOL", "OLDWHALE", 3)]);
+    const store = new StuckKv(new Map([["jupiter:SOL", JSON.stringify(old)]]));
+    const calls: Array<{ symbol: JupiterSymbol; mark: number }> = [];
+    const sched = scheduleCollector();
+    const scan = stubScan(calls, (symbol) => makeCache(symbol, NOW, [makeWhale(symbol, "NEWWHALE", 2)]));
+    const first = await getJupiterHunt(MARKS, { store, scan, schedule: sched.schedule, now: NOW });
+    expect(first.whales.map((w) => w.authority)).toContain("NEWWHALE");
+    expect(first.whales.map((w) => w.authority)).not.toContain("OLDWHALE");
+    // A fresh instance (mirror cleared) still gets fresh data: its own
+    // awaited scan, not the frozen KV read.
+    __resetJupiterStateForTests();
+    const second = await getJupiterHunt(MARKS, { store, scan, schedule: sched.schedule, now: NOW });
+    expect(second.whales.map((w) => w.authority)).toContain("NEWWHALE");
+    expect(second.whales.map((w) => w.authority)).not.toContain("OLDWHALE");
+  });
+
+  it("prefers a newer mirror record over a stale KV record", async () => {
+    const calls: Array<{ symbol: JupiterSymbol; mark: number }> = [];
+    const sched = scheduleCollector();
+    const scan = stubScan(calls, (symbol) => makeCache(symbol, NOW, [makeWhale(symbol, `${symbol}FRESH`, 2)]));
+    // Seed the mirror with a fresh SOL record (no KV).
+    await getJupiterHunt(MARKS, { store: null, scan, schedule: sched.schedule, now: NOW });
+    expect(calls.map((c) => c.symbol)).toEqual(["SOL"]);
+    // KV now serves an older SOL record; the newer mirror must win and
+    // SOL must not be rescanned.
+    const store = new FakeKv();
+    await store.set(
+      "jupiter:SOL",
+      JSON.stringify(makeCache("SOL", NOW - 6 * 60 * 1000, [makeWhale("SOL", "OLDWHALE", 3)])),
+    );
+    const r = await getJupiterHunt(MARKS, { store, scan, schedule: sched.schedule, now: NOW });
+    expect(r.whales.map((w) => w.authority)).toContain("SOLFRESH");
+    expect(r.whales.map((w) => w.authority)).not.toContain("OLDWHALE");
+    expect(calls.map((c) => c.symbol)).toEqual(["SOL", "BTC"]);
   });
 });
