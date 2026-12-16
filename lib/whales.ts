@@ -119,6 +119,32 @@ export interface RealBoard {
   checkedAt: string;
 }
 
+/**
+ * Re-price board positions against LIVE marks at serve time and re-rank.
+ *
+ * Positions are scanned on a cache cadence (Phoenix hunt / Jupiter symbol
+ * scans), but a position's distance to liquidation is only as fresh as the
+ * mark it was computed against. When the mark leg goes stale (observed
+ * 2026-12-15/16: board SOL mark stuck at $57.28 while Phoenix's live mark
+ * was ~$55.7), every distance and the ranking go wrong while the rows
+ * still read LIVE. Recomputing here keeps the board honest between scans:
+ * positions keep their scanned liquidation/entry/size, distances and
+ * order always reflect the current mark. A symbol with no live mark
+ * keeps its scanned distance rather than dropping the row.
+ */
+export function refreshBoardMarks(
+  whales: RealPosition[],
+  liveMarks: Record<string, number>,
+): RealPosition[] {
+  return whales
+    .map((w) => {
+      const mark = liveMarks[w.symbol];
+      if (!isFinite(mark) || mark <= 0 || !isFinite(w.liquidation) || w.liquidation <= 0) return w;
+      return { ...w, distancePct: (Math.abs(mark - w.liquidation) / mark) * 100 };
+    })
+    .sort((a, b) => a.distancePct - b.distancePct);
+}
+
 export function toLiveWhale(p: RealPosition, rank: number): LiveWhale {
   return {
     walletAddress: p.authority,

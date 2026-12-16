@@ -1,8 +1,15 @@
 import { NextResponse } from "next/server";
 import { pushPrice } from "@/lib/pyth";
-import { getPhoenixHunt, orderBoardWhales, phoenixHuntCapturedAt, waitPhoenixHunt } from "@/lib/phoenix";
+import {
+  BOARD_MARK_SYMBOL,
+  HUNT_SYMBOLS,
+  getPhoenixHunt,
+  phoenixHuntCapturedAt,
+  phoenixMarkPrice,
+  waitPhoenixHunt,
+} from "@/lib/phoenix";
 import { getJupiterHunt, type JupiterHuntResult } from "@/lib/jupiter";
-import { buildRealBoard, buildWhaleBoard } from "@/lib/whales";
+import { buildRealBoard, buildWhaleBoard, refreshBoardMarks } from "@/lib/whales";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -77,8 +84,14 @@ export async function GET() {
             : "Live Phoenix hunt still running — the real board fills in on the next fetch.",
       });
     }
-    const jupiter = await getJupiterHunt(hunt.marks);
-    const merged = orderBoardWhales([...hunt.whales, ...jupiter.whales]);
+    // Marks are fetched live at serve time, never served from the hunt
+    // snapshot: a stale mark leg (board stuck at $57.28 vs a live ~$55.7
+    // on 2026-12-15/16) silently corrupts every distance and the ranking
+    // while rows still read LIVE. Positions stay on their scan cadence;
+    // distances and order are recomputed against the live marks.
+    const marks = await liveMarks(hunt.marks);
+    const jupiter = await getJupiterHunt(marks);
+    const merged = refreshBoardMarks([...hunt.whales, ...jupiter.whales], marks);
     if (merged.length > 0) {
       // Honest board timestamp: the OLDEST leg's capture time, not the
       // response time. The Phoenix hunt stamps its capture (60s cache) and
@@ -94,7 +107,7 @@ export async function GET() {
       return NextResponse.json(
         buildRealBoard(
           merged,
-          hunt.markPrice,
+          marks[BOARD_MARK_SYMBOL] ?? hunt.markPrice,
           {
             scannedFills: hunt.scannedFills,
             scannedTraders: hunt.scannedTraders,
@@ -102,7 +115,7 @@ export async function GET() {
           },
           hunt.perSymbol,
           toJupiterStats(jupiter),
-          hunt.marks,
+          marks,
           boardCheckedAt,
         ),
       );
@@ -119,6 +132,27 @@ export async function GET() {
       huntNote: `Real Phoenix hunt failed (${reason}). Showing DEMO board.`,
     });
   }
+}
+
+/** Live per-symbol marks from Phoenix, fetched at serve time. A symbol
+ * whose live fetch fails keeps the hunt's mark for that symbol — a stale
+ * mark for one symbol beats dropping its rows — but the board never
+ * serves the hunt snapshot when the live endpoint answers. */
+async function liveMarks(fallback: Record<string, number>): Promise<Record<string, number>> {
+  const entries = await Promise.all(
+    HUNT_SYMBOLS.map(async (s) => {
+      try {
+        return [s, await phoenixMarkPrice(s)] as const;
+      } catch {
+        return [s, fallback[s]] as const;
+      }
+    }),
+  );
+  const marks: Record<string, number> = {};
+  for (const [s, m] of entries) {
+    if (isFinite(m) && m > 0) marks[s] = m;
+  }
+  return marks;
 }
 
 function toJupiterStats(j: JupiterHuntResult) {

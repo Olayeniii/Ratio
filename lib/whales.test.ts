@@ -1,5 +1,53 @@
 import { describe, expect, it } from "vitest";
-import { buildWhaleBoard, closestWhale } from "./whales";
+import { buildWhaleBoard, closestWhale, refreshBoardMarks } from "./whales";
+import type { RealPosition } from "./phoenix";
+
+function pos(p: Partial<RealPosition>): RealPosition {
+  return {
+    authority: "A",
+    symbol: "SOL",
+    side: "long",
+    entry: 57.92,
+    liquidation: 56.14,
+    positionValueUsd: 127_000,
+    leverage: 29.3,
+    distancePct: 0,
+    riskState: null,
+    riskTier: null,
+    venue: "jupiter",
+    ...p,
+  };
+}
+
+describe("refreshBoardMarks — live marks at serve time", () => {
+  it("recomputes distances from the live mark and re-ranks (stale $57.28 board)", () => {
+    // Scanned against the stale $57.28 mark: the SOL short at liq $57.10
+    // read 0.3% away and ranked first; at the live $55.79 it is 2.3% away.
+    const stale = [
+      pos({ authority: "short57", side: "short", liquidation: 57.1, distancePct: 0.31 }),
+      pos({ authority: "long55", side: "long", liquidation: 55.28, distancePct: 3.49 }),
+    ];
+    const refreshed = refreshBoardMarks(stale, { SOL: 55.79 });
+    expect(refreshed[0].authority).toBe("long55");
+    expect(refreshed[0].distancePct).toBeCloseTo(((55.79 - 55.28) / 55.79) * 100, 5);
+    expect(refreshed[1].distancePct).toBeCloseTo(((57.1 - 55.79) / 55.79) * 100, 5);
+  });
+
+  it("prices each whale against its own symbol's live mark", () => {
+    const whales = [
+      pos({ authority: "sol", symbol: "SOL", liquidation: 56.14, distancePct: 9 }),
+      pos({ authority: "btc", symbol: "BTC", side: "short", liquidation: 47_642.59, distancePct: 9 }),
+    ];
+    const refreshed = refreshBoardMarks(whales, { SOL: 55.79, BTC: 47_786 });
+    const btc = refreshed.find((w) => w.authority === "btc")!;
+    expect(btc.distancePct).toBeCloseTo((Math.abs(47_786 - 47_642.59) / 47_786) * 100, 5);
+  });
+
+  it("keeps the scanned distance when a symbol has no live mark", () => {
+    const whales = [pos({ authority: "eth", symbol: "ETH", liquidation: 1459.06, distancePct: 0.3 })];
+    expect(refreshBoardMarks(whales, { SOL: 55.79 })[0].distancePct).toBe(0.3);
+  });
+});
 
 describe("closestWhale — closest to rekt across symbols", () => {
   const whales = [
