@@ -172,6 +172,7 @@ async function demoBoard() {
   // Phoenix mark first (live perps mark), then Pyth push, then Jupiter display-only.
   try {
     const res = await fetch("https://perp-api.phoenix.trade/v1/market/SOL/mark-price", {
+      cache: "no-store",
       signal: AbortSignal.timeout(8000),
     });
     if (res.ok) {
@@ -186,6 +187,7 @@ async function demoBoard() {
   if (push) return buildWhaleBoard(push.price, "pyth-push-devnet");
   try {
     const res = await fetch("https://api.jup.ag/price/v3?ids=So11111111111111111111111111111111111111112", {
+      cache: "no-store",
       signal: AbortSignal.timeout(8000),
     });
     if (res.ok) {

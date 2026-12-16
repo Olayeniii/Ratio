@@ -162,6 +162,8 @@ async function fetchChunk(
     try {
       const res = await fetch(buildHistoryUrl(symbol, fromSec, toSec), {
         headers: { accept: "application/json", authorization: `Bearer ${key}` },
+        // Settlement evidence must never come from the Next.js Data Cache.
+        cache: "no-store",
         signal: AbortSignal.timeout(HISTORY_CHUNK_TIMEOUT_MS),
       });
       if (!res.ok) {

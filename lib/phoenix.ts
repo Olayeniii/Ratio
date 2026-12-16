@@ -172,6 +172,10 @@ export function deriveLeverage(entry: number, liq: number, side: Side): number {
 async function fetchJson(url: string, label: string, timeoutMs = 10000): Promise<unknown> {
   const res = await fetch(url, {
     headers: { accept: "application/json" },
+    // Live market data must never sit in the Next.js Data Cache: a cached
+    // mark-price response froze the board at $57.28 for a day (2026-12-15/16)
+    // while every other leg refreshed around it.
+    cache: "no-store",
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new Error(`${label} HTTP ${res.status}`);
